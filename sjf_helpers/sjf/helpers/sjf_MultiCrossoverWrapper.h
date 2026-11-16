@@ -485,6 +485,14 @@ public:
 			sjf::optional_calls::attachAPVTS(processor, apvts);
     }
 
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+    {
+    	helpers::functions::utilities::forEach(processors, [&midiBuffer](auto& proc){
+			optional_calls::pushMidiBuffer(proc, midiBuffer);
+		});
+    }
+
+
 	Processor& getProcessor(size_t index)
     {
     	jassert(index < processors.size());

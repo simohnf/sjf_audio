@@ -64,7 +64,10 @@ namespace sjf::helpers
         } parameters;
 
         template <typename... Args>
-        OversamplingWrapper (Args&&... args) : processor (std::forward<Args> (args)...) {}
+        OversamplingWrapper (Args&&... args) : processor (std::forward<Args> (args)...)
+        {
+        	midiBuffer.ensureSize(4096);
+        }
 
         /** Initialises the processor and internal specs. */
         void prepare (const juce::dsp::ProcessSpec& spec_) noexcept
@@ -157,6 +160,17 @@ namespace sjf::helpers
         }
 
         void attachAPVTS(juce::AudioProcessorValueTreeState& apvts) { sjf::optional_calls::attachAPVTS(processor, apvts); }
+
+    	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer_)
+        {
+        	midiBuffer.clear();
+        	for (auto event : midiBuffer_)
+        	{
+        		midiBuffer.addEvent(event.getMessage(), static_cast<int>(std::round(event.samplePosition * std::pow(2.0f, parameters.ratio.currentValue))));
+        	}
+
+			optional_calls::pushMidiBuffer(processor, midiBuffer);
+        }
     private:
         void createOversampling()
         {
@@ -176,5 +190,6 @@ namespace sjf::helpers
         std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
         Processor processor;
         juce::dsp::ProcessSpec spec{};
+    	juce::MidiBuffer midiBuffer;
     };
 }

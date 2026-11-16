@@ -91,6 +91,19 @@ namespace internal
 	template <typename T>
     void attachToSoloSet(T&, helpers::SoloSet*, long)
     {}
+
+
+	template <typename T>
+	auto pushMidiBuffer(T& processor, const juce::MidiBuffer& midiBuffer, int)
+	-> decltype(processor.pushMidiBuffer(midiBuffer), void())
+    {
+    	processor.pushMidiBuffer(midiBuffer);
+    	return;
+    }
+
+	template <typename T>
+	auto pushMidiBuffer(T&, const juce::MidiBuffer&, long)
+    {}
 }
 
 /**
@@ -181,5 +194,11 @@ template<typename T>
 void attachToSoloSet (T& processor, helpers::SoloSet* soloSet_)
 {
 	optional_calls::internal::attachToSoloSet(processor, soloSet_, 0);
+}
+
+template<typename T>
+void pushMidiBuffer(T& processor, const juce::MidiBuffer& midiBuffer)
+{
+	optional_calls::internal::pushMidiBuffer(processor, midiBuffer, 0);
 }
 }

@@ -340,6 +340,10 @@ public:
     	}
     }
 
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+    {
+    	sjf::optional_calls::pushMidiBuffer(processor, midiBuffer);
+    }
 private:
 
 	void addChildParameters()

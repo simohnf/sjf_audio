@@ -48,6 +48,7 @@ public:
         chunkSpec.maximumBlockSize = MAX_CHUNK_SIZE;
 
         processor.prepare (chunkSpec);
+    	chunkedMidiBuffer.ensureSize(2048);
     }
 
     /** Resets the internal state variables of the processor. */
@@ -75,6 +76,7 @@ public:
 
         size_t samplesProcessed = 0;
 
+
         // TODO: positionInfo needs to be updated for each subblock....
         while (samplesProcessed < numSamples)
         {
@@ -83,6 +85,12 @@ public:
         	positionInfo = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, static_cast<int>(chunkSize), spec);
         	
         	sjf::optional_calls::setPositionInfo(processor, positionInfo);
+        	chunkedMidiBuffer.clear();
+        	if (midiBuffer)
+				chunkedMidiBuffer.addEvents(*midiBuffer, static_cast<int>(samplesProcessed), static_cast<int>(chunkSize), -static_cast<int>(samplesProcessed));
+        	sjf::optional_calls::pushMidiBuffer(processor, chunkedMidiBuffer);
+
+
 
             auto inputSubBlock  = inputBlock.getSubBlock (samplesProcessed, chunkSize);
             auto outputSubBlock = outputBlock.getSubBlock (samplesProcessed, chunkSize);
@@ -92,7 +100,9 @@ public:
             processor.process (subContext);
 
             samplesProcessed += chunkSize;
+        	chunkedMidiBuffer.clear();
         }
+    	midiBuffer = nullptr;
     }
 
     template <typename... Args>
@@ -128,9 +138,17 @@ public:
 
     void attachAPVTS(juce::AudioProcessorValueTreeState& apvts) { sjf::optional_calls::attachAPVTS(processor, apvts); }
 
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer_)
+    {
+    	// midiBuffer
+    	midiBuffer = &midiBuffer_;
+    }
+
 	typename Processor::Parameters& parameters = processor.parameters;
 private:
     juce::dsp::ProcessSpec spec{};
 	juce::AudioPlayHead::PositionInfo positionInfo{};
+	juce::MidiBuffer chunkedMidiBuffer{};
+	const juce::MidiBuffer* midiBuffer{nullptr};
 };
 }

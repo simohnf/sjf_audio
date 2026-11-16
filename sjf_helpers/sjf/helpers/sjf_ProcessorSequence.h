@@ -166,6 +166,13 @@ public:
 		});
 	}
 
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+	{
+		helpers::functions::utilities::forEach(processors, [&midiBuffer](auto& proc){
+			optional_calls::pushMidiBuffer(proc, midiBuffer);
+		});
+	}
+
 private:
 	template<typename Processor>
 	void addChildParameters(Processor& processor)

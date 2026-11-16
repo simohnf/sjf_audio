@@ -259,6 +259,13 @@ public:
     	});
     }
 
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+    {
+    	helpers::functions::utilities::forEach(processors, [&midiBuffer](auto& proc){
+			optional_calls::pushMidiBuffer(proc, midiBuffer);
+		});
+    }
+
 	// Helper functions to convert between SequenceOrder and juce::var (Array)
 	juce::var sequenceToVar (const SequenceOrder& order)
     {

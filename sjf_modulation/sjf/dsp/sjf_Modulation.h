@@ -159,6 +159,11 @@ namespace sjf::dsp::modulation{
 			seq.attachToState(parentTree);
 		}
 
+		void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+		{
+			seq.pushMidiBuffer(midiBuffer);
+		}
+
 		Sequence& getSequence()
 		{
 			return seq;
@@ -718,6 +723,11 @@ namespace sjf::dsp::modulation{
 
 			jassertfalse;
 			return {};
+		}
+
+		void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+		{
+			modulators.pushMidiBuffer(midiBuffer);
 		}
 
 

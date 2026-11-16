@@ -122,6 +122,12 @@ struct ProcessorDuplicator
         sjf::optional_calls::attachAPVTS(processors[0], apvts);
         sjf::optional_calls::attachAPVTS(processors[1], apvts);
     }
+
+	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
+    {
+		optional_calls::pushMidiBuffer(processors[0], midiBuffer);
+		optional_calls::pushMidiBuffer(processors[1], midiBuffer);
+    }
 private:
 
     void updateMasterParameters()

@@ -649,7 +649,8 @@ namespace sjf::generic_editor
 			{
 				for (auto i = 0ul; i < comboBoxes.size(); i++)
 				{
-					if (comboBoxes[comboBoxes.size() - 1 - i]->getComponentID() == parameterGroup.getID() + "Selector")
+					if (comboBoxes[comboBoxes.size() - 1 - i]->getComponentID() == parameterGroup.getID() + "Selector" ||
+						comboBoxes[comboBoxes.size() - 1 - i]->getComponentID() == metadata.selectorParameter->getParameterID())
 						return comboBoxes[comboBoxes.size() - 1 - i].get();
 				}
 				return nullptr;

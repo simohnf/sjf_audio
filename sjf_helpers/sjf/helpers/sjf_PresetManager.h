@@ -399,7 +399,7 @@ class PresetManager
 			auto vt_ = apvtsState.getOrCreateChildWithName(group.getID(), nullptr);
 			if (!vt_.hasProperty(preset_manager::ids::presetNameId))
 				vt_.setProperty(preset_manager::ids::presetNameId, "", nullptr);
-			for (auto child : group.getSubgroups(true))
+			for (auto child : group.getSubgroups(false))
 				initAPVTSInternal(apvtsState, *child);
 		}
 

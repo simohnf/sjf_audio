@@ -33,9 +33,14 @@ namespace sjf::helpers{
 
         void setCutoffFrequency( const float f)
         {
-            const auto x = jlimit(0.0f, 1.0f, juce::MathConstants<float>::pi*f/static_cast<float>(spec.sampleRate));
+            const auto x = juce::jlimit(0.0f, 1.0f, juce::MathConstants<float>::pi*f/static_cast<float>(spec.sampleRate));
 
             g = -1.0f * (1.0f-x)/(1.0f+x);
+        }
+
+        void setCoefficient( const float g_)
+        {
+            g = juce::jlimit(-0.9999f, 0.9999f, g_);
         }
 
         float processSample(const float x, const size_t channel)

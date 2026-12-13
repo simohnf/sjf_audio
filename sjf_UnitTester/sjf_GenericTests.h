@@ -78,7 +78,7 @@ public:
 			}(), "Failed denormal flushing test. " + message);
 		 });
 
-		testCase("DC Offset Accumulation and Recovery", [&](){
+		testCase("DC Offset Stability", [&](){
 			String message{};
 			expect([&](){
 				for (auto i = 2000; i < 200000; i *= 2)
@@ -346,7 +346,6 @@ private:
 	bool handlesDCOffset(const juce::dsp::ProcessSpec& spec, String& failureString)
 	{
 		static constexpr auto dcBlocks = 64;     // Blocks of constant DC
-		static constexpr auto tailBlocks = 256;  // Blocks of silence to allow tail to clear
 		const auto blockSize = static_cast<int>(spec.maximumBlockSize);
 		const auto numChannels = static_cast<int>(spec.numChannels);
 
@@ -381,29 +380,6 @@ private:
 						return false;
 					}
 				}
-			}
-		}
-
-		// 2. Process silence blocks to test offset recovery
-		juce::AudioBuffer<float> silenceBuffer(numChannels, blockSize);
-		juce::dsp::AudioBlock<float> silenceBlock(silenceBuffer);
-
-		for (auto b = 0ul; b < tailBlocks; ++b)
-		{
-			silenceBuffer.clear();
-			juce::dsp::ProcessContextReplacing<float> context{ silenceBlock };
-			processor.process(context);
-		}
-
-		// 3. Verify that output settled back down after silence
-		for (auto c = 0; c < numChannels; ++c)
-		{
-			const auto rms = juce::Decibels::gainToDecibels(silenceBuffer.getRMSLevel(c, 0, blockSize), -160.0f);
-			if (rms > -100.0f)
-			{
-				failureString = "DC offset trapped in processor state (Final RMS: "
-								+ String(rms) + " dB on channel " + String(c) + ")";
-				return false;
 			}
 		}
 

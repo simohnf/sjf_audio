@@ -385,7 +385,8 @@ struct GenericEditorWithModulation : sjf::generic_editor::GenericEditor
 	GenericEditorWithModulation(juce::AudioProcessorValueTreeState& apvts_, juce::AudioProcessor& processor_,
 								 const helpers::ParameterFactory::GroupMetadata& metadata_,
 								 dsp::modulation::ModulationSystem<Modulators...>& modSystem_,
-								 UndoManager* undoManager_)
+								 UndoManager* undoManager_,
+								 const GenericEditor::SliderStyle sliderStyle_ = GenericEditor::SliderStyle::linear)
 	: GenericEditor(apvts_, processor_, metadata_, undoManager_,
 	[this](ValueTree vt){
 		const auto& connections = modulationManager.getModulationSystem().getCurrentConnectionsAsValueTree();
@@ -397,7 +398,8 @@ struct GenericEditorWithModulation : sjf::generic_editor::GenericEditor
 		auto connections = vt.getChildWithName(modulationManager.getModulationSystem().getFactoryID() + sjf::dsp::modulation::ids::modulationConnectionsID);
 		auto edit = modulationManager.getModulationSystem().getCurrentConnectionsAsValueTree();
 		edit.copyPropertiesAndChildrenFrom(connections, nullptr);
-	})
+	},
+	sliderStyle_)
 	, modulationManager(*this, apvts_, modSystem_, undoManager_)
 	, modMatrix(apvts_, modSystem_, undoManager_)
 	{

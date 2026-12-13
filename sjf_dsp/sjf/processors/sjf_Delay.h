@@ -224,6 +224,13 @@ public:
                 	}
                 };
 
+                // when the channels are linked they all use the first channel's time (but still have their own offset)
+                const auto addLinkCondition = [&](helpers::ParameterFactory& factoryToUse, const size_t channel, const juce::String& parameterID)
+                {
+                    if (hasLink && channel > 0)
+                        helpers::conditional_parameters::addCondition(factoryToUse, parameterID, factoryID + "Link", false);
+                };
+
                 for (auto i = 0ul; i < NUM_CHANNELS; i++)
                 {
                     auto& delayTime = delayTimes[i];
@@ -233,6 +240,9 @@ public:
                     {
                         auto delayFactory_ = delayTime.createParameters(factoryID+"Time" + str.substring(0, 1), factoryName + " Time " + str);
                         auto& delayFactory = *delayFactory_;
+
+                        for (const auto p : delayFactory.getAudioProcessorParameterGroup()->getParameters(false))
+                            addLinkCondition(delayFactory, i, dynamic_cast<juce::RangedAudioParameter*>(p)->getParameterID());
 
                     	if constexpr (hasOffset)
                     		createTrackedOffsetParameter(delayFactory, i);
@@ -244,7 +254,8 @@ public:
                     else
                     {
                         const auto mapping = [this](const float x) { return  x * spec.sampleRate * 0.001f;};
-                        createTrackedParameter(*factory, delayTime.time, "Time" + str.substring(0, 1),  "Time " + str, delayTime.timeRange, delayTime.defaultTimeMS, mapping, Duration::getDurationAttributes());
+                        const auto p = createTrackedParameter(*factory, delayTime.time, "Time" + str.substring(0, 1),  "Time " + str, delayTime.timeRange, delayTime.defaultTimeMS, mapping, Duration::getDurationAttributes());
+                        addLinkCondition(*factory, i, p->getParameterID());
                         if constexpr (hasOffset)
                             createTrackedOffsetParameter(*factory, i);
                     }

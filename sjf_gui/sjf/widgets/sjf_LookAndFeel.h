@@ -233,6 +233,50 @@ private:
 		LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
 	}
 
+	void drawRotarySlider (Graphics& g, int x, int y, int width, int height, float sliderPos,
+						   const float rotaryStartAngle, const float rotaryEndAngle, Slider& slider) override
+	{
+		if (auto parent = slider.getParentComponent())
+		{
+			const auto outline = parent->findColour (juce::Slider::rotarySliderOutlineColourId);
+			if (slider.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false))
+			{
+				const auto colour = getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill);
+				slider.setColour(juce::Slider::rotarySliderFillColourId, colour.contrasting(0.5f));
+				slider.setColour(juce::Slider::rotarySliderOutlineColourId, outline.darker());
+			}
+			else
+			{
+				slider.setColour(juce::Slider::rotarySliderFillColourId, parent->findColour (juce::Slider::rotarySliderFillColourId));
+				slider.setColour(juce::Slider::rotarySliderOutlineColourId, outline);
+			}
+		}
+
+		// LookAndFeel_V4 scales the track and thumb with the size of the knob, here they match the linear sliders
+		const auto bounds = juce::Rectangle<int>{x, y, width, height}.toFloat().reduced(2.0f);
+		const auto diameter = juce::jmin(bounds.getWidth(), bounds.getHeight());
+		const auto trackWidth = juce::jmin(6.0f, diameter * 0.25f);
+		const auto thumbWidth = static_cast<float>(getSliderThumbRadius(slider)); // LookAndFeel_V4 also uses this as the width
+		const auto arcRadius = (diameter - trackWidth) * 0.5f;
+		const auto centre = bounds.getCentre();
+		const auto angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+
+		const auto drawArc = [&](const float endAngle, const juce::Colour colour)
+		{
+			juce::Path arc;
+			arc.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, rotaryStartAngle, endAngle, true);
+			g.setColour(colour);
+			g.strokePath(arc, {trackWidth, juce::PathStrokeType::curved, juce::PathStrokeType::rounded});
+		};
+
+		drawArc(rotaryEndAngle, slider.findColour(juce::Slider::rotarySliderOutlineColourId));
+		if (slider.isEnabled())
+			drawArc(angle, slider.findColour(juce::Slider::rotarySliderFillColourId));
+
+		g.setColour(slider.findColour(juce::Slider::thumbColourId));
+		g.fillEllipse(juce::Rectangle<float>{thumbWidth, thumbWidth}.withCentre(centre.getPointOnCircumference(arcRadius, angle)));
+	}
+
 	void drawComboBox (Graphics& g, int width, int height, bool isButtonDown,
 					   int buttonX, int buttonY, int buttonW, int buttonH, ComboBox& box) override
 	{

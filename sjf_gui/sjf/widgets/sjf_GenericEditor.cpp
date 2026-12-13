@@ -9,6 +9,8 @@ namespace sjf::generic_editor
 {
 	namespace
 	{
+		const juce::Identifier sliderStyleProperty{"sliderStyle"}; // in GroupMetadata::properties
+
 		juce::Colour getUIColour(const Component* comp, const juce::LookAndFeel_V4::ColourScheme::UIColour colour)
 		{
 			const auto lnf4 = dynamic_cast<juce::LookAndFeel_V4*>(&comp->getLookAndFeel());
@@ -32,6 +34,14 @@ namespace sjf::generic_editor
 			static constexpr auto VerticalSpacing = 5; // not sure about this yet... space above + below
 			static constexpr auto HorizontalSpacing = 5;
 			static constexpr auto PresetPanelHeight = 25;
+			static constexpr auto ButtonWidth = 25;
+			static constexpr auto ButtonLabelWidth = 65;
+			static constexpr auto LabelInset = 5; // space between the left edge of a label and its text
+			static constexpr auto KnobColumnWidth = 120; // enough for most parameter names, longer ones are cut short
+			static constexpr auto KnobColumnSpacing = 3; // included in KnobColumnWidth
+			static constexpr auto KnobWidth = 80; // the width of the text box
+			static constexpr auto KnobHeight = 79; // including text box
+			static constexpr auto KnobLabelHeight = 20;
 
 			AutoEditor(juce::AudioProcessorValueTreeState& apvts_, const juce::AudioProcessorParameterGroup& group_,
 					   const helpers::ParameterFactory::GroupMetadata& metadata_, UndoManager* undoManager_)
@@ -135,36 +145,38 @@ namespace sjf::generic_editor
 					y = presetPanel->getBottom() + VerticalSpacing;
 				}
 
-				auto b =
-					juce::Rectangle<int>(HorizontalSpacing, y, getWidth() - HorizontalSpacing * 2, ComponentHeight);
 				if (expanded)
 				{
 					jassert(paramComponents.size() == paramNames.size());
-					for (auto i = 0ul; i < paramComponents.size(); ++i)
+					y += forEachParameterCell(getWidth(), [&](const size_t i, juce::Rectangle<int> cell)
 					{
-						auto b_ = b;
+						cell.translate(0, y);
 						const auto c = paramComponents[i];
 						const auto& l = paramNames[i];
-						l->setBounds(b_.removeFromLeft(juce::jmax<int>(ComponentHeight * 2, getWidth() / 4)));
-						c->setBounds(b_.withWidth(b_.getWidth() - HorizontalSpacing));
-						b = b.withY(b.getY() + ComponentHeight + VerticalSpacing);
-					}
+						if (isKnob(c))
+						{
+							// names are centred above the knob, unless they are wider than it, then they start at its left edge
+							const auto labelArea = cell.removeFromTop(KnobLabelHeight);
+							l->setBounds(labelArea.withWidth(juce::jmin(juce::jmax(paramNameWidths[i], KnobWidth), labelArea.getWidth())));
+							c->setBounds(cell.withWidth(juce::jmin(KnobWidth, cell.getWidth())));
+						}
+						else if (dynamic_cast<juce::Button*>(c))
+						{
+							// fixed sizes, so that buttons don't move when the editor is resized
+							l->setBounds(cell.removeFromLeft(ButtonLabelWidth));
+							c->setBounds(cell.removeFromLeft(ButtonWidth));
+						}
+						else
+						{
+							l->setBounds(cell.removeFromLeft(juce::jmax<int>(ComponentHeight * 2, getWidth() / 4)));
+							c->setBounds(cell.withWidth(cell.getWidth() - HorizontalSpacing));
+						}
+					});
 
-					y = b.getY();
 					for (auto& c : childEditors)
 					{
-						const auto narrow = [&]()
-						{
-							auto vp = dynamic_cast<Viewport*>(getParentComponent());
-							vp = vp ? vp
-								: getParentComponent()->getParentComponent()
-								? dynamic_cast<Viewport*>(getParentComponent()->getParentComponent())
-								: nullptr;
-							return vp != nullptr;
-						}();
-
-						const auto childWidth = getWidth() - ((narrow ? 3 : 2) * HorizontalSpacing);
-						c->setBounds(HorizontalSpacing, y, childWidth, c->getRequiredSize().getHeight());
+						const auto childWidth = getChildEditorWidth(*c, getWidth());
+						c->setBounds(HorizontalSpacing, y, childWidth, c->getRequiredHeight(childWidth));
 						y = c->getBottom() + VerticalSpacing;
 					}
 				}
@@ -181,33 +193,42 @@ namespace sjf::generic_editor
 				g.drawRect(getLocalBounds());
 			}
 
-			virtual juce::Rectangle<int> getRequiredSize() const
+			[[nodiscard]] juce::Rectangle<int> getRequiredSize() const
 			{
-				// will need additional logic if changing from single column...
+				return {getWidth(), getRequiredHeight(getWidth())};
+			}
+
+			/** The width given to a child editor when this editor is `width` wide. */
+			[[nodiscard]] virtual int getChildEditorWidth(const AutoEditor&, const int width) const
+			{
+				const auto parent = getParentComponent();
+				const auto grandParent = parent ? parent->getParentComponent() : nullptr;
+				const auto narrow = dynamic_cast<const Viewport*>(parent) || dynamic_cast<const Viewport*>(grandParent);
+				return width - ((narrow ? 3 : 2) * HorizontalSpacing);
+			}
+
+			/** The height needed to show everything when this editor is `width` wide.
+			 *  This depends on the width because knobs wrap on to as many rows as they need. */
+			[[nodiscard]] virtual int getRequiredHeight(const int width) const
+			{
 				auto heightOfChildren = [&]()
 				{
 					auto sum = 0;
 					for (const auto& c : childEditors)
 					{
-						const auto ch = c->getRequiredSize().getHeight();
+						const auto ch = c->getRequiredHeight(getChildEditorWidth(*c, width));
 						sum += ch + (ch > 0 ? VerticalSpacing : 0);
 					}
 					return sum;
 				};
 
 
-				auto w = getWidth();
-				auto h = paramComponents.empty() && childEditors.empty() ? 0 :
-								( (!expanded ? VerticalSpacing
-									: static_cast<int>(sliders.size() + comboBoxes.size() + buttons.size()) *
-								  (ComponentHeight + VerticalSpacing)) +
+				return paramComponents.empty() && childEditors.empty() ? 0 :
+								( (!expanded ? VerticalSpacing : getParametersHeight(width)) +
 									VerticalSpacing // extra spacing at bottom
 									+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
 									juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
 									(expanded ? heightOfChildren() : VerticalSpacing));
-
-
-				return {w, h};
 			}
 
 
@@ -236,11 +257,7 @@ namespace sjf::generic_editor
 			virtual void setExpanded(const bool shouldBeExpanded)
 			{
 				expanded = shouldBeExpanded;
-				for (const auto c : paramComponents)
-					c->setVisible(expanded);
-
-				for (const auto& l : paramNames)
-					l->setVisible(expanded);
+				updateParameterVisibility();
 
 				for (const auto& c : childEditors)
 					c->setVisible(expanded);
@@ -274,6 +291,36 @@ namespace sjf::generic_editor
 			}
 
 			virtual void buildChildEditors();
+
+			/** Sets the style for this editor and all of its children, except where a group's metadata overrides it.
+			 *  Call onLayoutChanged() on the top level editor afterwards. */
+			void setSliderStyle(const GenericEditor::SliderStyle inheritedStyle)
+			{
+				const auto style = static_cast<GenericEditor::SliderStyle>(static_cast<int>(
+					metadata.properties.getWithDefault(sliderStyleProperty, static_cast<int>(inheritedStyle))));
+				const auto rotary = style == GenericEditor::SliderStyle::rotary;
+				const juce::Label defaultLabel;
+
+				for (auto i = 0ul; i < paramComponents.size(); ++i)
+				{
+					const auto slider = dynamic_cast<juce::Slider*>(paramComponents[i]);
+					if (!slider)
+						continue;
+
+					slider->setSliderStyle(rotary ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearHorizontal);
+					slider->setTextBoxStyle(rotary ? juce::Slider::TextBoxBelow : juce::Slider::TextBoxRight, false,
+											slider->getTextBoxWidth(), slider->getTextBoxHeight());
+
+					auto& name = *paramNames[i];
+					name.setJustificationType(rotary ? juce::Justification::centredBottom : defaultLabel.getJustificationType());
+					name.setBorderSize(rotary ? juce::BorderSize<int>{1, 0, 1, 0} : defaultLabel.getBorderSize());
+					// cut long names short, rather than squashing the text
+					name.setMinimumHorizontalScale(rotary ? 1.0f : defaultLabel.getMinimumHorizontalScale());
+				}
+
+				for (const auto& child : childEditors)
+					child->setSliderStyle(style);
+			}
 
 
 			void callAfterSave(ValueTree vt) const
@@ -337,15 +384,155 @@ namespace sjf::generic_editor
 			juce::Label presetLabel;
 
 			std::vector<Component*> paramComponents;
+			size_t numBypassWrapperButtons{0}; // these are always the first paramComponents
 			std::unordered_map<const juce::AudioProcessorParameter*, Component*> paramMap;
 			std::vector<std::unique_ptr<juce::Label>> paramNames;
+			std::vector<int> paramNameWidths; // measuring text is too slow to do it in resized()
+
+			struct Condition
+			{
+				juce::String parameterID;
+				juce::RangedAudioParameter* toggle;
+				bool usedWhenOn;
+			};
+			std::vector<Condition> conditions;
+			std::map<juce::RangedAudioParameter*, std::unique_ptr<juce::ParameterAttachment>> toggleAttachments;
 
 			UndoManager* undoManager;
 
 			ModifierKeys modifierKeys;
 
+			/** False for parameters which aren't in use, e.g. the time in ms while sync is on. */
+			[[nodiscard]] bool isParameterAvailable(const size_t index) const
+			{
+				return std::ranges::all_of(conditions, [&](const Condition& condition)
+				{
+					return condition.parameterID != paramComponents[index]->getComponentID() ||
+						(condition.toggle->getValue() >= 0.5f) == condition.usedWhenOn;
+				});
+			}
+
+			void updateParameterVisibility()
+			{
+				for (auto i = 0ul; i < paramComponents.size(); ++i)
+				{
+					const auto shouldBeVisible = expanded && isParameterAvailable(i);
+					paramComponents[i]->setVisible(shouldBeVisible);
+					paramNames[i]->setVisible(shouldBeVisible);
+				}
+			}
+
+			/** The height of all of this group's own parameters, including the spacing below them. */
+			[[nodiscard]] virtual int getParametersHeight(const int width) const
+			{
+				return forEachParameterCell(width, [](size_t, juce::Rectangle<int>){});
+			}
 
 		private:
+			[[nodiscard]] static bool isKnob(const juce::Component* component)
+			{
+				const auto slider = dynamic_cast<const juce::Slider*>(component);
+				return slider && slider->isRotary();
+			}
+
+			/**
+			 * Calls `callback(index, cell)` with the area for each parameter (its label and its control), relative to
+			 * the top of the parameter area, and returns the total height.
+			 * BypassWrapper buttons come first and share a row, as long as there is enough space.
+			 * Consecutive knobs share rows, everything else gets a full row, so parameters always stay in order.
+			 * Knobs line up with the text of the other labels and fill each row from the left, but if they need more than one row then the final row is centred.
+			 * Parameters which aren't available are skipped and don't take up any space.
+			 */
+			template <typename Callback>
+			int forEachParameterCell(const int width, Callback&& callback) const
+			{
+				const auto rowWidth = width - HorizontalSpacing * 2;
+				// knob columns have a fixed width, so that knobs only move when the number of columns changes
+				const auto knobRowWidth = rowWidth - LabelInset;
+				const auto maxColumns = juce::jmax(1, (knobRowWidth + KnobColumnSpacing) / KnobColumnWidth);
+				const auto knobCellWidth = juce::jmin(KnobColumnWidth - KnobColumnSpacing, knobRowWidth);
+				constexpr auto knobCellHeight = KnobLabelHeight + KnobHeight;
+
+				std::vector<size_t> available; // indices of the parameters to lay out
+				size_t numButtons = 0; // BypassWrapper buttons
+				for (auto index = 0ul; index < paramComponents.size(); ++index)
+				{
+					if (!isParameterAvailable(index))
+						continue;
+					available.push_back(index);
+					if (index < numBypassWrapperButtons)
+						++numButtons;
+				}
+
+				auto y = 0;
+				auto i = 0ul;
+
+				constexpr auto buttonCellWidth = ButtonLabelWidth + ButtonWidth + HorizontalSpacing;
+				const auto maxButtonsInRow = static_cast<size_t>(juce::jmax(1, rowWidth / buttonCellWidth));
+				while (i < numButtons)
+				{
+					auto x = HorizontalSpacing;
+					const auto endOfRow = juce::jmin(i + maxButtonsInRow, numButtons);
+					for (; i < endOfRow; ++i, x += buttonCellWidth)
+						callback(available[i], juce::Rectangle<int>{x, y, buttonCellWidth, ComponentHeight});
+
+					y += ComponentHeight + VerticalSpacing;
+				}
+
+				while (i < available.size())
+				{
+					if (!isKnob(paramComponents[available[i]]))
+					{
+						callback(available[i], juce::Rectangle<int>{HorizontalSpacing, y, rowWidth, ComponentHeight});
+						y += ComponentHeight + VerticalSpacing;
+						++i;
+						continue;
+					}
+
+					auto numKnobs = 0;
+					for (auto j = i; j < available.size() && isKnob(paramComponents[available[j]]); ++j)
+						++numKnobs;
+
+					const auto numRows = (numKnobs + maxColumns - 1) / maxColumns;
+					for (auto row = 0; row < numRows; ++row)
+					{
+						const auto numInRow = juce::jmin(maxColumns, numKnobs - row * maxColumns);
+						const auto shouldCentre = numRows > 1 && row == numRows - 1;
+						auto x = HorizontalSpacing + LabelInset + (shouldCentre ? (maxColumns - numInRow) * KnobColumnWidth / 2 : 0);
+						for (auto column = 0; column < numInRow; ++column, ++i, x += KnobColumnWidth)
+							callback(available[i], juce::Rectangle<int>{x, y, knobCellWidth, knobCellHeight});
+
+						y += knobCellHeight + VerticalSpacing;
+					}
+				}
+				return y;
+			}
+
+			void initialiseConditions()
+			{
+				const auto array = metadata.properties[helpers::conditional_parameters::conditionsID].getArray();
+				if (!array)
+					return;
+
+				for (const auto& condition : *array)
+				{
+					const auto toggle = apvts.getParameter(condition[1].toString());
+					jassert(toggle);
+					if (!toggle)
+						continue;
+
+					conditions.push_back({condition[0].toString(), toggle, static_cast<bool>(condition[2])});
+
+					// also called for changes from the host, presets and undo, always on the message thread
+					if (auto& attachment = toggleAttachments[toggle]; !attachment)
+						attachment = std::make_unique<juce::ParameterAttachment>(*toggle, [this](float)
+						{
+							updateParameterVisibility();
+							onLayoutChanged();
+						});
+				}
+			}
+
 			void buildUIFromGroup()
 			{
 				auto paramName = [&](juce::AudioProcessorParameter* parameter_)
@@ -461,33 +648,39 @@ namespace sjf::generic_editor
 					}
 					paramNames.push_back(std::make_unique<juce::Label>(paramName(param_) + "Label"));
 					paramNames.back()->setText(paramName(param_), juce::sendNotification);
+					paramNameWidths.push_back(juce::GlyphArrangement::getStringWidthInt(paramNames.back()->getFont(), paramName(param_)) + 1);
+					if (dynamic_cast<juce::Button*>(paramComponents.back()))
+						paramNames.back()->setBorderSize({1, LabelInset, 1, 0}); // no right border, so that longer names fit in ButtonLabelWidth
 					paramMap[param_] = paramComponents.back();
 					if (const auto ranged = dynamic_cast<RangedAudioParameter*>(param_))
 						paramComponents.back()->setComponentID(ranged->getParameterID());
 
 				};
 
-				auto params = parameterGroup.getParameters(false);
-				std::vector<int> toRemove;
-				toRemove.reserve(static_cast<size_t>(params.size()));
-				for (auto i = 0; i < params.size(); i++)
+				const auto params = parameterGroup.getParameters(false);
+				const auto isBypassWrapperParam = [&](juce::AudioProcessorParameter* param)
 				{
-					const auto param = params[i];
-					if (const auto& bypassWrapperNames = getBypassWrapperParamNames();
-						std::ranges::find(bypassWrapperNames, paramName(param)) != bypassWrapperNames.end())
-					{
-						addComponent(param);
-						toRemove.push_back(i);
-					}
-				}
+					const auto& names = getBypassWrapperParamNames();
+					return std::ranges::find(names, paramName(param)) != names.end();
+				};
+				const auto isBypassWrapperButton = [&](juce::AudioProcessorParameter* param)
+				{
+					return dynamic_cast<juce::AudioParameterBool*>(param) && isBypassWrapperParam(param);
+				};
 
-				for ( auto i = 0ul; i < toRemove.size(); i++)
-					params.remove(toRemove[toRemove.size() - 1 - i]);
+				// BypassWrapper buttons first (so that they can share a row), then its other parameters, then everything else
+				for (const auto param : params)
+					if (isBypassWrapperButton(param))
+						addComponent(param);
+				numBypassWrapperButtons = paramComponents.size();
 
 				for (const auto param : params)
-				{
-					addComponent(param);
-				}
+					if (isBypassWrapperParam(param) && !isBypassWrapperButton(param))
+						addComponent(param);
+
+				for (const auto param : params)
+					if (!isBypassWrapperParam(param))
+						addComponent(param);
 
 				for (const auto c : paramComponents)
 					addAndMakeVisible(*c);
@@ -497,6 +690,9 @@ namespace sjf::generic_editor
 
 				for (const auto& c : childEditors)
 					addAndMakeVisible(*c);
+
+				initialiseConditions();
+				updateParameterVisibility();
 			}
 
 			JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AutoEditor)
@@ -561,37 +757,29 @@ namespace sjf::generic_editor
 					childEditors[i]->setBounds(childEditors[i]->getBounds().withY(childEditors[0]->getY()));
 			}
 
-			juce::Rectangle<int> getRequiredSize() const override
+			[[nodiscard]] int getRequiredHeight(const int width) const override
 			{
-				// will need additional logic if changing from single column...
 				auto heightOfChildren = [&]()
 				{
 					const auto selected = juce::jmin(static_cast<size_t>(getCurrentSelection()), childEditors.size() - 1);
 
-					const auto ch = childEditors[selected]->getRequiredSize().getHeight();
+					const auto& child = *childEditors[selected];
+					const auto ch = child.getRequiredHeight(getChildEditorWidth(child, width));
 					return ch + (ch > 0 ? VerticalSpacing : 0);
 				};
 
 
-				auto w = getWidth();
-				auto h = (!expanded ? 0
-									: static_cast<int>(sliders.size() + comboBoxes.size() + buttons.size()) *
-								  (ComponentHeight + VerticalSpacing)) +
+				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
 					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
 					(expanded ? heightOfChildren() : 0);
-				return {w, h};
 			}
 
 			void setExpanded(const bool shouldBeExpanded) override
 			{
 				expanded = shouldBeExpanded;
-				for (const auto c : paramComponents)
-					c->setVisible(expanded);
-
-				for (const auto& l : paramNames)
-					l->setVisible(expanded);
+				updateParameterVisibility();
 
 				getSelectorComboBox()->setVisible(shouldBeExpanded);
 
@@ -621,6 +809,13 @@ namespace sjf::generic_editor
 					selectorComboBox->setSelectedItemIndex(0);
 				}
 
+			}
+
+			[[nodiscard]] int getParametersHeight(const int width) const override
+			{
+				// without a selector parameter there is an extra combo box which isn't one of the paramComponents
+				return AutoEditor::getParametersHeight(width) +
+					(metadata.selectorParameter ? 0 : ComponentHeight + VerticalSpacing);
 			}
 
 			[[nodiscard]] int getCurrentSelection() const
@@ -714,9 +909,8 @@ namespace sjf::generic_editor
 				}
 			}
 
-			juce::Rectangle<int> getRequiredSize() const override
+			[[nodiscard]] int getRequiredHeight(const int width) const override
 			{
-				// will need additional logic if changing from single column...
 				auto heightOfChildren = [&]()
 				{
 					auto ret = 0;
@@ -724,36 +918,29 @@ namespace sjf::generic_editor
 					{
 						if (auto autoEditor = dynamic_cast<AutoEditor*>(child))
 						{
-							ret += autoEditor->getRequiredSize().getHeight() + VerticalSpacing;
+							ret += autoEditor->getRequiredHeight(getChildEditorWidth(*autoEditor, width)) + VerticalSpacing;
 						}
 					}
 					ret += visibleBand.getHeight() + VerticalSpacing;
 
 
-					const auto ch = dynamic_cast<AutoEditor*>(bandEditors[static_cast<size_t>(visibleBand.getSelectedId() - 1)])->getRequiredSize().getHeight();
+					const auto band = dynamic_cast<AutoEditor*>(bandEditors[static_cast<size_t>(visibleBand.getSelectedId() - 1)]);
+					const auto ch = band->getRequiredHeight(getChildEditorWidth(*band, width));
 					return ret + ch + (ch > 0 ? VerticalSpacing : 0);
 				};
 
 
-				auto w = getWidth();
-				auto h = (!expanded ? 0
-									: static_cast<int>(sliders.size() + comboBoxes.size() + buttons.size()) *
-								  (ComponentHeight + VerticalSpacing)) +
+				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
 					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
 					(expanded ? heightOfChildren() : 0);
-				return {w, h};
 			}
 
 			void setExpanded(const bool shouldBeExpanded) override
 			{
 				expanded = shouldBeExpanded;
-				for (const auto c : paramComponents)
-					c->setVisible(expanded);
-
-				for (const auto& l : paramNames)
-					l->setVisible(expanded);
+				updateParameterVisibility();
 
 				const auto selected = static_cast<size_t>(visibleBand.getSelectedId() - 1);
 				for (auto i = 0ul; i < bandEditors.size(); i++)
@@ -1733,9 +1920,8 @@ namespace sjf::generic_editor
 
 				if (mainEditor)
 				{
-					const auto editorWidth = 3 * getWidth() / 4 - AutoEditor::HorizontalSpacing;
 					const auto x = childEditors[0]->getBounds().getX();
-					mainEditor->setBounds(mainEditor->getBounds().withX(x).withY(y).withWidth(editorWidth));
+					mainEditor->setBounds(mainEditor->getBounds().withX(x).withY(y));
 
 					viewport.setBounds(mainEditor->getRight() + AutoEditor::HorizontalSpacing, mainEditor->getY(),
 									   getWidth() - mainEditor->getWidth() - 2 * HorizontalSpacing,
@@ -1769,13 +1955,20 @@ namespace sjf::generic_editor
 				g.drawRect(viewport.getBoundsInParent().withHeight(h).withWidth(sequenceListView.getWidth()));
 			}
 
-			juce::Rectangle<int> getRequiredSize() const override
+			[[nodiscard]] int getChildEditorWidth(const AutoEditor& child, const int width) const override
+			{
+				// the selected processor shares its row with the sequence list
+				return &child == mainEditor ? 3 * width / 4 - AutoEditor::HorizontalSpacing
+											: AutoEditor::getChildEditorWidth(child, width);
+			}
+
+			[[nodiscard]] int getRequiredHeight(const int width) const override
 			{
 				auto heightOfSequenceChildren = [&]()
 				{
 					if (mainEditor)
 					{
-						const auto mh = mainEditor->getRequiredSize().getHeight();
+						const auto mh = mainEditor->getRequiredHeight(getChildEditorWidth(*mainEditor, width));
 						return mh + (mh > 0 ? 2*VerticalSpacing : 0);
 					}
 					else
@@ -1788,32 +1981,24 @@ namespace sjf::generic_editor
 				{
 					auto sum = 0;
 					for (auto ce : extraChildEditors)
-						sum += ce->getRequiredSize().getHeight();
+						sum += ce->getRequiredHeight(getChildEditorWidth(*ce, width));
 					return sum + heightOfSequenceChildren();
 				};
 
 				auto heightOfListComponents = [&]() { return 0; }();
 
 
-				auto w = getWidth();
-				auto h = (!expanded ? 0
-									: static_cast<int>(sliders.size() + comboBoxes.size() + buttons.size()) *
-								  (ComponentHeight + VerticalSpacing)) +
+				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
 					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
 					juce::jmax<int>((expanded ? heightOfChildren() : 0), heightOfListComponents);
-				return {w, h};
 			}
 
 			void setExpanded(const bool shouldBeExpanded) override
 			{
 				expanded = shouldBeExpanded;
-				for (const auto c : paramComponents)
-					c->setVisible(expanded);
-
-				for (const auto& l : paramNames)
-					l->setVisible(expanded);
+				updateParameterVisibility();
 
 
 				for (const auto& childEditor : childEditors)
@@ -1911,7 +2096,8 @@ namespace sjf::generic_editor
 								 const helpers::ParameterFactory::GroupMetadata& metadata_,
 								 UndoManager* undoManager_,
 								helpers::PresetManager::AfterSaveCallback mainPresetPanelAfterSave,
-								helpers::PresetManager::AfterLoadCallback mainPresetPanelAfterLoad)
+								helpers::PresetManager::AfterLoadCallback mainPresetPanelAfterLoad,
+								const SliderStyle sliderStyle_)
 	: AudioProcessorEditor(processor_)
 	, helpers::PresetManager::APVTSProvider(apvts_)
 	, undoManager(undoManager_)
@@ -1935,6 +2121,7 @@ namespace sjf::generic_editor
 						},
 						undoManager)
 	, tooltipWindow(this)
+	, sliderStyle(sliderStyle_)
 	{
 		LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
 		// if (auto lnf4 = dynamic_cast<juce::LookAndFeel_V4*>(&getLookAndFeel()))
@@ -1974,6 +2161,7 @@ namespace sjf::generic_editor
 
 		autoEditor->buildChildEditors();
 		autoEditor->initialisePresetPanel(true);
+		autoEditor->setSliderStyle(sliderStyle);
 
 
 		addAndMakeVisible(tooltipWindow);
@@ -2003,6 +2191,24 @@ namespace sjf::generic_editor
 		}
 	}
 
+	void GenericEditor::setSliderStyle(const SliderStyle newStyle)
+	{
+		if (sliderStyle == newStyle)
+			return;
+
+		sliderStyle = newStyle;
+		if (const auto autoEditor = dynamic_cast<AutoEditor*>(mainEditor.get()))
+		{
+			autoEditor->setSliderStyle(sliderStyle);
+			autoEditor->onLayoutChanged();
+		}
+	}
+
+	void GenericEditor::setGroupSliderStyle(helpers::ParameterFactory::GroupMetadata& group, const SliderStyle style)
+	{
+		group.properties.set(sliderStyleProperty, static_cast<int>(style));
+	}
+
 	void GenericEditor::resized()
 	{
 		auto bounds = getLocalBounds();
@@ -2024,8 +2230,9 @@ namespace sjf::generic_editor
 		const auto pos = viewport.getViewPosition();
 		viewport.setBounds(bounds);
 
-		mainEditor->setBounds(0, 0, getWidth()-AutoEditor::HorizontalSpacing*2,
-							  dynamic_cast<AutoEditor*>(mainEditor.get())->getRequiredSize().getHeight());
+		const auto editorWidth = getWidth() - AutoEditor::HorizontalSpacing * 2;
+		mainEditor->setBounds(0, 0, editorWidth,
+							  dynamic_cast<AutoEditor*>(mainEditor.get())->getRequiredHeight(editorWidth));
 
 		viewport.setViewPosition(pos);
 	}

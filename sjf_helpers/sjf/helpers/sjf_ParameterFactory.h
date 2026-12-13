@@ -51,6 +51,7 @@ public:
 		const size_t numProcessorsInDynamicSequence{0};
 		const sjf::helpers::parameters::ChoiceParameter* selectorParameter = nullptr;
 		const bool addSelectorBox = false;
+		juce::NamedValueSet properties{}; ///< copied from ParameterFactory::getProperties()
 		std::vector<GroupMetadata> children;
 
 
@@ -83,6 +84,11 @@ public:
 				}
 			}
 			return nullptr;
+		}
+
+		[[nodiscard]] GroupMetadata* findChild (const juce::String& targetID, bool recursive = false) noexcept
+		{
+			return const_cast<GroupMetadata*> (std::as_const (*this).findChild (targetID, recursive));
 		}
 
 	};
@@ -122,6 +128,7 @@ public:
 			.isMultiBand = isMultiBand,
 			.numProcessorsInDynamicSequence = rootFactory.getNumProcessorsInDynamicSequence(),
 			.addSelectorBox = rootFactory.getIsSelectorGroup(),
+			.properties = rootFactory.properties,
 			.children = {},
 
 		};
@@ -421,6 +428,11 @@ public:
 	{
 		return isSelectorGroup;
 	}
+
+	/** Arbitrary named properties for this group, similar to juce::Component::getProperties().
+	 *  The factory doesn't use these itself, they are just copied to GroupMetadata::properties. */
+	[[nodiscard]] juce::NamedValueSet& getProperties() noexcept { return properties; }
+	[[nodiscard]] const juce::NamedValueSet& getProperties() const noexcept { return properties; }
 private:
 	std::unique_ptr<juce::AudioProcessorParameterGroup> appGroup{nullptr};
 	std::vector<std::unique_ptr<ParameterFactory>> childFactories;
@@ -429,6 +441,7 @@ private:
 	const bool supportsPresets{false};
 	const bool supportsChildPresets{true};
 	bool isSelectorGroup{false};
+	juce::NamedValueSet properties;
 
 	friend struct GroupMetadata;
 };
@@ -1113,6 +1126,22 @@ struct DefaultSyncRatesProvider
     };
 };
 
+/** Describes parameters which are only in use while a bool parameter is on (or off), e.g. a time in ms which is
+ *  ignored while sync is on. This is stored in the properties of the parameter's group. */
+namespace conditional_parameters
+{
+	/** An array with an entry for each condition: [parameter ID, toggle ID, true if it's used while the toggle is on]. */
+	static const juce::Identifier conditionsID{"conditions"};
+
+	/** `factory` must contain the parameter, but the toggle can be in any group. A parameter can have several conditions. */
+	inline void addCondition(ParameterFactory& factory, const juce::String& parameterID, const juce::String& toggleID, const bool usedWhenOn)
+	{
+		auto conditions = factory.getProperties()[conditionsID];
+		conditions.append(juce::Array<juce::var>{parameterID, toggleID, usedWhenOn});
+		factory.getProperties().set(conditionsID, conditions);
+	}
+}
+
 /**
  * @brief Parameter group container managing a parameter that outputs durations in samples,
  *        dynamically switching between millisecond durations or tempo-derived calculations.
@@ -1198,6 +1227,7 @@ struct SyncedDurationParameter : sjf::helpers::AudioParametersBase
             };
             auto p = createTrackedParameter  (*factory, time, "Time",  "Time  (ms)",  timeRange, defaultTimeMS, mapping, getDurationAttributes());
         	ParameterFactory::setTooltip(p, "Set the time in milliseconds");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", false);
         }
 
         // SyncedNumerator
@@ -1205,12 +1235,14 @@ struct SyncedDurationParameter : sjf::helpers::AudioParametersBase
             auto mapping = [&](const int indx){ return SyncRatesProvider::Numerator::getValues()[static_cast<size_t>(indx)];};
             auto p = createTrackedParameter  (*factory, syncedNumerator, "NumDivisions", "NumDivisions", SyncRatesProvider::Numerator::getStrings(), SyncRatesProvider::Numerator::getDefault(), mapping);
         	ParameterFactory::setTooltip(p, "The number of divisions for the synchronised time.");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", true);
         }
         //syncedDenominator
         {
             auto mapping = [&](const int indx){ return SyncRatesProvider::Denominator::getValues()[static_cast<size_t>(indx)];};
             auto p = createTrackedParameter (*factory, syncedDenominator, "Division", "Division", SyncRatesProvider::Denominator::getStrings(), SyncRatesProvider::Denominator::getDefault(), mapping);
         	ParameterFactory::setTooltip(p, "The division type for the synchronised time.");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", true);
         }
 
 
@@ -1347,6 +1379,7 @@ struct SyncedFrequencyParameter : sjf::helpers::AudioParametersBase
 
             auto p = createTrackedParameter (*factory, frequency, "Freq", "Frequency  (Hz)", frequencyRange, defaultFrequency, mapping, getFrequencyAttributes());
         	ParameterFactory::setTooltip(p, "Set the frequency in Hz.");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", false);
         }
 
         // SyncedNumerator
@@ -1354,6 +1387,7 @@ struct SyncedFrequencyParameter : sjf::helpers::AudioParametersBase
             auto mapping = [&](const int indx){ return SyncRatesProvider::Numerator::getValues()[static_cast<size_t>(indx)];};
             auto p = createTrackedParameter (*factory, syncedNumerator, "NumDivs", "NumDivisions", SyncRatesProvider::Numerator::getStrings(), SyncRatesProvider::Numerator::getDefault(), mapping);
         	ParameterFactory::setTooltip(p, "The number of divisions for the synchronised frequency.");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", true);
         }
 
         // SyncedDenominator
@@ -1361,6 +1395,7 @@ struct SyncedFrequencyParameter : sjf::helpers::AudioParametersBase
             auto mapping = [&](const int indx){ return SyncRatesProvider::Denominator::getValues()[static_cast<size_t>(indx)];};
             auto p = createTrackedParameter (*factory, syncedDenominator, "Div", "Division", SyncRatesProvider::Denominator::getStrings(), SyncRatesProvider::Denominator::getDefault(), mapping);
         	ParameterFactory::setTooltip(p, "The division type for the synchronised frequency.");
+        	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", true);
         }
 
         return factory;

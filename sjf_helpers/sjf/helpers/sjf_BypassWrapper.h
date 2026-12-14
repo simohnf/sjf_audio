@@ -107,12 +107,12 @@ public:
 
                 if constexpr (hasBypass)
                 {
-                    auto p = createTrackedParameter (*targetFactory, bypass, "Bypass", "Bypass", false);
+                    auto p = createTrackedParameter (*targetFactory, bypass, "Bypass", "Bypass", defaultBypassState);
                 	ParameterFactory::setTooltip(p, "Bypass/activate this processor.");
                 }
             	else if constexpr (hasOnOff)
             	{
-            		auto p = createTrackedParameter (*targetFactory, bypass, "On", "On", false, [](const bool x){ return !x;});
+            		auto p = createTrackedParameter (*targetFactory, bypass, "On", "On", defaultOnState, [](const bool x){ return !x;});
             		ParameterFactory::setTooltip(p, "Turn this processor on/off.");
             	}
                 else
@@ -165,6 +165,18 @@ public:
             targetFactory = factoryToUse;
         }
 
+    	/** Sets the Bypass parameter's default (false unless set). Must be called before createParameters. */
+    	void setDefaultBypassState(const bool shouldBeBypassed) requires hasBypass
+        {
+	        defaultBypassState = shouldBeBypassed;
+        }
+
+    	/** Sets the On parameter's default (false unless set). Must be called before createParameters. */
+    	void setDefaultOnState(const bool shouldBeOn) requires hasOnOff
+        {
+	        defaultOnState = shouldBeOn;
+        }
+
     	void attachToSoloSet(SoloSet* soloSet_) const
         {
 	        if constexpr (hasSolo)
@@ -182,6 +194,7 @@ public:
 
     private:
         ParameterFactory* targetFactory{nullptr};
+    	bool defaultBypassState{false}, defaultOnState{false};
     	RangedAudioParameter* soloParam{nullptr};
     } parameters;
 

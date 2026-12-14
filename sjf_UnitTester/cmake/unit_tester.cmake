@@ -27,6 +27,7 @@ function(sjf_add_juce_unit_test_target PLUGIN_NAME)
     target_compile_definitions(${TEST_TARGET_NAME}
             PRIVATE
             JucePlugin_Name="${TEST_TARGET_NAME}"
+            SJF_AUDIO_TESTS=1 # target-wide, so every TU in the test binary (incl. PluginProcessor.cpp) sees the same class definitions
     )
 
     # 3. Generate JuceHeader for the test target

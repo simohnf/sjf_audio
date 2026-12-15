@@ -20,14 +20,14 @@ namespace sjf::helpers
 	 * A simple single producer, single consumer triple buffer.
 	 * Usage
 	 *	Thread 1:
-	 *			auto data = tripleBuffer.getWrite();
+	 *			auto& data = tripleBuffer.getWrite();
 	 *			doSomethingWithData(data);
 	 *			tripleBuffer.updateWriteIndex();
 	 *
 	 *			(alternatively Thread 1 can call tripleBuffer.editData() )
 	 *
 	 *	Thread 2:
-	 *			auto data = tripleBuffer.getRead();
+	 *			const auto& data = tripleBuffer.getRead();
 	 *
 	 * @tparam T the object to be shared between threads
 	 * @tparam CacheLineSize set to ensure there is no false sharing

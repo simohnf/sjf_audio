@@ -113,20 +113,20 @@ struct ProcessorDuplicator
 
 	void attachToState (juce::ValueTree& parentTree)
     {
-    	sjf::optional_calls::attachToState(processors[0], parentTree);
-    	sjf::optional_calls::attachToState(processors[1], parentTree);
+    	for (auto* p : processors)
+    		sjf::optional_calls::attachToState(*p, parentTree);
     }
 
     void attachAPVTS(juce::AudioProcessorValueTreeState& apvts)
     {
-        sjf::optional_calls::attachAPVTS(processors[0], apvts);
-        sjf::optional_calls::attachAPVTS(processors[1], apvts);
+        for (auto* p : processors)
+            sjf::optional_calls::attachAPVTS(*p, apvts);
     }
 
 	void pushMidiBuffer(const juce::MidiBuffer& midiBuffer)
     {
-		optional_calls::pushMidiBuffer(processors[0], midiBuffer);
-		optional_calls::pushMidiBuffer(processors[1], midiBuffer);
+		for (auto* p : processors)
+			optional_calls::pushMidiBuffer(*p, midiBuffer);
     }
 private:
 

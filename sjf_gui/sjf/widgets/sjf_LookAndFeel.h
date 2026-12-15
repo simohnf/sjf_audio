@@ -142,6 +142,35 @@ public:
 		return img;
 	}
 
+	/** The most common hue (0 to 1) in createBackground()'s image, so that other colours can be matched to it.
+	 *  Each pixel counts by how colourful it is, so the grey behind the shapes doesn't count. Like the background,
+	 *  it depends on the plugin's name. */
+	static float getBackgroundHue()
+	{
+		static const auto hue = [](){
+			const auto img = createBackground();
+			constexpr auto numBins = 36;
+			std::array<float, numBins> weights{};
+			const juce::Image::BitmapData data{img, juce::Image::BitmapData::readOnly};
+			constexpr auto step = 4; // plenty for large shapes
+			for (auto y = 0; y < data.height; y += step)
+			{
+				for (auto x = 0; x < data.width; x += step)
+				{
+					const auto c = data.getPixelColour(x, y);
+					const auto bin = juce::jlimit(0, numBins - 1, static_cast<int>(c.getHue() * numBins));
+					weights[static_cast<size_t>(bin)] += c.getSaturation() * c.getFloatAlpha();
+				}
+			}
+
+			const auto peak = std::ranges::max_element(weights);
+			if (*peak <= 0.0f)
+				return getBaseColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill).getHue();
+			return (static_cast<float>(std::distance(weights.begin(), peak)) + 0.5f) / static_cast<float>(numBins);
+		}();
+		return hue;
+	}
+
 	LookAndFeel(): juce::LookAndFeel_V4(getBaseColourScheme()){}
 
 	~LookAndFeel() override {}

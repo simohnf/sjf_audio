@@ -404,50 +404,32 @@ struct GenericEditorWithModulation : sjf::generic_editor::GenericEditor
 	, modMatrix(apvts_, modSystem_, undoManager_)
 	{
 
-		const auto lnf4 = dynamic_cast<juce::LookAndFeel_V4*>(&getLookAndFeel());
-		jassert(lnf4 != nullptr);
-		auto col = lnf4->getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground).withAlpha(0.5f);
-		addAndMakeVisible(tabbedComponent);
-		tabbedComponent.addTab("Main", col, &viewport, false);
-		tabbedComponent.addTab( "Mod Matrix", col, &modMatrix, false);
-		tabbedComponent.getTabbedButtonBar().getTabButton(1)->onClick = [this, safeThis = SafePointer(this)](){
-			if (ModifierKeys::getCurrentModifiers().isPopupMenu())
-			{
-				auto menu = juce::PopupMenu{};
-				menu.addItem("Clear All Modulations", [safeThis, this](){
-					if (!safeThis)
-						return;
+		addExtraPage("Mod Matrix", modMatrix, [this, safeThis = SafePointer(this)](){
+			auto menu = juce::PopupMenu{};
+			menu.addItem("Clear All Modulations", [safeThis, this](){
+				if (!safeThis)
+					return;
 
-					if (auto connections = modulationManager.getModulationSystem().getCurrentConnectionsAsValueTree(); connections.isValid())
+				if (auto connections = modulationManager.getModulationSystem().getCurrentConnectionsAsValueTree(); connections.isValid())
+				{
+					if (auto prop = connections.getProperty(dsp::modulation::ids::connectionID); !prop.isVoid() && prop.toString().isNotEmpty())
 					{
-						if (auto prop = connections.getProperty(dsp::modulation::ids::connectionID); !prop.isVoid() && prop.toString().isNotEmpty())
+						if (undoManager)
 						{
-							if (undoManager)
-							{
-								undoManager->beginNewTransaction();
-							}
-							connections.setProperty(dsp::modulation::ids::connectionID, "", undoManager);
-							if (undoManager)
-							{
-								undoManager->setCurrentTransactionName("Removed All Modulations");
-								undoManager->beginNewTransaction();
-							}
+							undoManager->beginNewTransaction();
+						}
+						connections.setProperty(dsp::modulation::ids::connectionID, "", undoManager);
+						if (undoManager)
+						{
+							undoManager->setCurrentTransactionName("Removed All Modulations");
+							undoManager->beginNewTransaction();
 						}
 					}
-				});
+				}
+			});
 
-				menu.showMenuAsync({});
-			}
-		};
-
-		tabbedComponent.setCurrentTabIndex(0);
-		GenericEditorWithModulation::resized();
-	}
-
-	void resized() override
-	{
-		GenericEditor::resized();
-		tabbedComponent.setBounds(viewport.getBounds());
+			menu.showMenuAsync({});
+		});
 	}
 
 	void resetParameters(const juce::AudioProcessorParameterGroup& parameterGroup) override
@@ -464,7 +446,6 @@ struct GenericEditorWithModulation : sjf::generic_editor::GenericEditor
 private:
 
 
-	juce::TabbedComponent tabbedComponent{juce::TabbedButtonBar::Orientation::TabsAtTop};
 	ModulationManager<Modulators...> modulationManager;
 	sjf::gui::modulation::ModulationMatrix<Modulators...> modMatrix;
 };

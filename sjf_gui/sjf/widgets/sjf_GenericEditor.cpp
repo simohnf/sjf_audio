@@ -9,7 +9,22 @@ namespace sjf::generic_editor
 {
 	namespace
 	{
-		const juce::Identifier sliderStyleProperty{"sliderStyle"}; // in GroupMetadata::properties
+		// in GroupMetadata::properties
+		const juce::Identifier sliderStyleProperty{"sliderStyle"};
+		const juce::Identifier selectorStyleProperty{"selectorStyle"};
+		const juce::Identifier pageProperty{"page"}; // the page's name, which may be empty
+		const juce::Identifier pageColourProperty{"pageColour"}; // only when it isn't the default
+
+		[[nodiscard]] bool isPage(const helpers::ParameterFactory::GroupMetadata& metadata)
+		{
+			return metadata.properties.contains(pageProperty);
+		}
+
+		/** True if any group below this one has its own page. */
+		[[nodiscard]] bool containsPage(const helpers::ParameterFactory::GroupMetadata& metadata)
+		{
+			return std::ranges::any_of(metadata.children, [](const auto& child){ return isPage(child) || containsPage(child); });
+		}
 
 		juce::Colour getUIColour(const Component* comp, const juce::LookAndFeel_V4::ColourScheme::UIColour colour)
 		{
@@ -17,6 +32,86 @@ namespace sjf::generic_editor
 			jassert(lnf4 != nullptr);
 			return lnf4->getCurrentColourScheme().getUIColour(colour);
 		}
+
+		/** The background of a page (and its tab) unless setGroupAsPage() gives it another colour: a muted version of
+		 *  the background image's main hue, so that a page stands out from the groups shown on every page. */
+		[[nodiscard]] juce::Colour getDefaultPageColour()
+		{
+			return juce::Colour::fromHSV(sjf::gui::LookAndFeel::getBackgroundHue(), 0.4f, 0.44f, 1.0f);
+		}
+
+		[[nodiscard]] juce::Colour getPageColour(const helpers::ParameterFactory::GroupMetadata& metadata)
+		{
+			if (metadata.properties.contains(pageColourProperty))
+				return juce::Colour::fromString(metadata.properties[pageColourProperty].toString());
+			return getDefaultPageColour();
+		}
+
+		/** A group's own style if its metadata overrides it, otherwise the one it inherits from its parent. */
+		template <typename Style>
+		[[nodiscard]] Style getGroupStyle(const helpers::ParameterFactory::GroupMetadata& metadata,
+										  const juce::Identifier& property, const Style inheritedStyle)
+		{
+			return static_cast<Style>(static_cast<int>(
+				metadata.properties.getWithDefault(property, static_cast<int>(inheritedStyle))));
+		}
+
+		/** A juce::TabbedButtonBar with callbacks, used for selector groups and for the editor's pages. */
+		class TabBar : public juce::TabbedButtonBar
+		{
+		public:
+			static constexpr auto Height = 28;
+
+			TabBar() : juce::TabbedButtonBar(TabsAtTop) {}
+
+			/** Called when the selected tab changes, by the user or by setCurrentTabIndex(). */
+			std::function<void(int)> onTabChanged;
+
+			/** Called when a tab is right clicked. The tab is not selected. */
+			std::function<void(int)> onPopupMenu;
+
+			/** Optionally gives a tab its own background colour. Without it, or when it returns a transparent colour,
+			 *  a tab is the same colour as the editors' backgrounds. */
+			std::function<juce::Colour(int)> getColourForTab;
+
+			/** Replaces the tabs, without calling onTabChanged. Select one afterwards. */
+			void setTabNames(const juce::StringArray& names)
+			{
+				const juce::ScopedValueSetter svs{updating, true};
+				clearTabs();
+				for (const auto& name : names)
+					addTab(name, getTabColour(getNumTabs()), -1);
+			}
+
+			void currentTabChanged(const int newIndex, const juce::String&) override
+			{
+				if (!updating && newIndex >= 0 && onTabChanged)
+					onTabChanged(newIndex);
+			}
+
+			void popupMenuClickOnTab(const int tabIndex, const juce::String&) override
+			{
+				if (onPopupMenu)
+					onPopupMenu(tabIndex);
+			}
+
+			void lookAndFeelChanged() override
+			{
+				for (auto i = 0; i < getNumTabs(); ++i)
+					setTabBackgroundColour(i, getTabColour(i));
+			}
+
+		private:
+			[[nodiscard]] juce::Colour getTabColour(const int index) const
+			{
+				if (getColourForTab)
+					if (const auto colour = getColourForTab(index); !colour.isTransparent())
+						return colour;
+				return getUIColour(this, juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground).withAlpha(0.5f);
+			}
+
+			bool updating{false};
+		};
 
 		const std::vector<juce::String>& getBypassWrapperParamNames()
 		{
@@ -136,8 +231,8 @@ namespace sjf::generic_editor
 				collapseButton.setBounds(HorizontalSpacing, VerticalSpacing, ComponentHeight, ComponentHeight);
 				const auto titleX = collapseButton.getRight() + HorizontalSpacing;
 				titleLabel.setBounds(titleX, VerticalSpacing, getWidth() - HorizontalSpacing - titleX, ComponentHeight);
-				auto y = titleLabel.getBottom() + VerticalSpacing;
-				if (presetPanel)
+				auto y = headerHidden ? 0 : titleLabel.getBottom() + VerticalSpacing;
+				if (presetPanel && !headerHidden)
 				{
 					auto presetBounds = juce::Rectangle<int>{HorizontalSpacing, y, getWidth() - 2 * HorizontalSpacing, PresetPanelHeight};
 					presetLabel.setBounds(presetBounds.removeFromLeft(presetBounds.getWidth()/5));
@@ -175,6 +270,8 @@ namespace sjf::generic_editor
 
 					for (auto& c : childEditors)
 					{
+						if (c->isHiddenByPage())
+							continue;
 						const auto childWidth = getChildEditorWidth(*c, getWidth());
 						c->setBounds(HorizontalSpacing, y, childWidth, c->getRequiredHeight(childWidth));
 						y = c->getBottom() + VerticalSpacing;
@@ -184,8 +281,22 @@ namespace sjf::generic_editor
 
 			void paint(juce::Graphics& g) override
 			{
-				const auto fill = getUIColour(this, juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground);
-				g.fillAll(fill.withAlpha(0.5f));
+				if (headerHidden)
+					return; // only holds other editors, so don't draw another box around them
+
+				if (isPage(metadata))
+				{
+					g.fillAll(getPageColour(metadata));
+				}
+				else if (drawnAsPage)
+				{
+					g.fillAll(getDefaultPageColour());
+				}
+				else
+				{
+					const auto fill = getUIColour(this, juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground);
+					g.fillAll(fill.withAlpha(0.5f));
+				}
 
 				const auto outline =getUIColour(this, juce::LookAndFeel_V4::ColourScheme::UIColour::outline);
 
@@ -216,6 +327,8 @@ namespace sjf::generic_editor
 					auto sum = 0;
 					for (const auto& c : childEditors)
 					{
+						if (c->isHiddenByPage())
+							continue;
 						const auto ch = c->getRequiredHeight(getChildEditorWidth(*c, width));
 						sum += ch + (ch > 0 ? VerticalSpacing : 0);
 					}
@@ -226,8 +339,8 @@ namespace sjf::generic_editor
 				return paramComponents.empty() && childEditors.empty() ? 0 :
 								( (!expanded ? VerticalSpacing : getParametersHeight(width)) +
 									VerticalSpacing // extra spacing at bottom
-									+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
-									juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
+									+ (presetPanel && !headerHidden ? PresetPanelHeight + VerticalSpacing : 0) +
+									getHeaderHeight() +
 									(expanded ? heightOfChildren() : VerticalSpacing));
 			}
 
@@ -267,6 +380,55 @@ namespace sjf::generic_editor
 
 			[[nodiscard]] bool isExpanded() const noexcept { return expanded; }
 
+			/** Remembers what was asked for, so that a parent can't show an editor which isn't on the selected page
+			 *  (e.g. when the parent expands), and the editor reappears as it should when its page is selected. */
+			void setVisible(const bool shouldBeVisible) override
+			{
+				requestedVisible = shouldBeVisible;
+				juce::Component::setVisible(shouldBeVisible && !hiddenByPage);
+			}
+
+			[[nodiscard]] bool isHiddenByPage() const noexcept { return hiddenByPage; }
+
+			/** Draws the editor in the page colour, for the main page when it is shown next to other pages. */
+			void setDrawnAsPage(const bool shouldBeDrawnAsPage)
+			{
+				drawnAsPage = shouldBeDrawnAsPage;
+				repaint();
+			}
+
+			/**
+			 * Shows the editors on the selected page, and those which aren't on any page, and hides the rest, here and
+			 * in all subgroups.
+			 * @param pageGroupID	the selected page's group
+			 * @param usePages		false to show everything, as when there are no pages
+			 * @param owningPage	the group of the page this editor's parent is on, empty if it isn't inside a page
+			 * Call onLayoutChanged() on the top level editor afterwards.
+			 */
+			void showPage(const juce::String& pageGroupID, const bool usePages, const juce::String& owningPage = {})
+			{
+				const auto owner = isPage(metadata) ? metadata.groupID : owningPage;
+				const auto shouldShow = !usePages || owner.isEmpty() || owner == pageGroupID;
+
+				// groups which only exist to hold the pages don't need a title, a collapse button or a box
+				headerHidden = usePages && owner.isEmpty() && containsPage(metadata) && paramComponents.empty();
+				collapseButton.setVisible(!headerHidden);
+				titleLabel.setVisible(!headerHidden);
+				if (presetPanel)
+				{
+					presetPanel->setVisible(!headerHidden);
+					presetLabel.setVisible(!headerHidden);
+				}
+
+				hiddenByPage = !shouldShow;
+				juce::Component::setVisible(requestedVisible && !hiddenByPage);
+
+				for (const auto& c : childEditors)
+					c->showPage(pageGroupID, usePages, owner);
+
+				repaint();
+			}
+
 			void initialisePresetPanel(const bool forceHide = false)
 			{
 				for (auto& c : childEditors)
@@ -292,12 +454,22 @@ namespace sjf::generic_editor
 
 			virtual void buildChildEditors();
 
-			/** Sets the style for this editor and all of its children, except where a group's metadata overrides it.
+			/** Sets the styles for this editor and all of its children, except where a group's metadata overrides them.
 			 *  Call onLayoutChanged() on the top level editor afterwards. */
-			void setSliderStyle(const GenericEditor::SliderStyle inheritedStyle)
+			void setStyles(const GenericEditor::SliderStyle inheritedSliderStyle,
+						   const GenericEditor::SelectorStyle inheritedSelectorStyle)
 			{
-				const auto style = static_cast<GenericEditor::SliderStyle>(static_cast<int>(
-					metadata.properties.getWithDefault(sliderStyleProperty, static_cast<int>(inheritedStyle))));
+				const auto sliderStyle = getGroupStyle(metadata, sliderStyleProperty, inheritedSliderStyle);
+				const auto selectorStyle = getGroupStyle(metadata, selectorStyleProperty, inheritedSelectorStyle);
+				applySliderStyle(sliderStyle);
+				applySelectorStyle(selectorStyle);
+
+				for (const auto& child : childEditors)
+					child->setStyles(sliderStyle, selectorStyle);
+			}
+
+			void applySliderStyle(const GenericEditor::SliderStyle style)
+			{
 				const auto rotary = style == GenericEditor::SliderStyle::rotary;
 				const juce::Label defaultLabel;
 
@@ -317,10 +489,10 @@ namespace sjf::generic_editor
 					// cut long names short, rather than squashing the text
 					name.setMinimumHorizontalScale(rotary ? 1.0f : defaultLabel.getMinimumHorizontalScale());
 				}
-
-				for (const auto& child : childEditors)
-					child->setSliderStyle(style);
 			}
+
+			/** Only selector groups have anything to change. */
+			virtual void applySelectorStyle(GenericEditor::SelectorStyle) {}
 
 
 			void callAfterSave(ValueTree vt) const
@@ -361,6 +533,21 @@ namespace sjf::generic_editor
 			helpers::PresetManager::AfterLoadCallback afterLoad{};
 
 			bool expanded{true};
+			bool hiddenByPage{false};	 // not on the selected page
+			bool requestedVisible{false}; // the last value passed to setVisible()
+			bool headerHidden{false};	 // see showPage()
+			bool drawnAsPage{false};	 // see setDrawnAsPage()
+
+			/** The height of the title row and the space below it, 0 when it is hidden.
+			 *  This doesn't use the label's current height: an editor which isn't on the selected page hasn't been laid
+			 *  out yet, so its height is still 0 when its page is first shown. */
+			[[nodiscard]] int getHeaderHeight() const
+			{
+				return headerHidden ? 0 : ComponentHeight + VerticalSpacing; // see resized()
+			}
+
+			/** Left out of the parameter layout, e.g. a selector's combo box while it is shown as tabs. */
+			juce::Component* componentHiddenFromLayout{nullptr};
 
 
 			juce::TextButton collapseButton{"-"};
@@ -405,6 +592,8 @@ namespace sjf::generic_editor
 			/** False for parameters which aren't in use, e.g. the time in ms while sync is on. */
 			[[nodiscard]] bool isParameterAvailable(const size_t index) const
 			{
+				if (paramComponents[index] == componentHiddenFromLayout)
+					return false;
 				return std::ranges::all_of(conditions, [&](const Condition& condition)
 				{
 					return condition.parameterID != paramComponents[index]->getComponentID() ||
@@ -721,11 +910,21 @@ namespace sjf::generic_editor
 				jassert(selectorComboBox);
 				if (selectorComboBox)
 				{
+					// in tab style the combo box stays, hidden, and the tabs select its items, so that a selector
+					// parameter changes (with undo) exactly as it would from the combo box
+					tabs.setComponentID(parameterGroup.getID() + "SelectorTabs");
+					tabs.onTabChanged = [safeBox = SafePointer(selectorComboBox)](const int index){
+						if (safeBox)
+							safeBox->setSelectedItemIndex(index, juce::sendNotificationSync);
+					};
+					addChildComponent(tabs);
+
 					auto oldOnChange = selectorComboBox->onChange;
 					selectorComboBox->onChange = [&, oldOnChange]()
 					{
 						const auto selected = juce::jmin(static_cast<size_t>(getCurrentSelection()),
 												   childEditors.size() - 1);
+						tabs.setCurrentTabIndex(static_cast<int>(selected), false);
 						for (auto i = 0ul; i < childEditors.size(); i++)
 						{
 							childEditors[i]->setVisible(i == selected && expanded);
@@ -744,11 +943,14 @@ namespace sjf::generic_editor
 			void resized() override
 			{
 				AutoEditor::resized();
-				if (!metadata.selectorParameter)
+				// the tabs, or the combo box when there isn't a selector parameter, go directly above the selected editor
+				juce::Component* selector = useTabs ? static_cast<juce::Component*>(&tabs)
+													: (metadata.selectorParameter ? nullptr : getSelectorComboBox());
+				if (selector && !childEditors.empty())
 				{
-					getSelectorComboBox()->setBounds(childEditors[0]->getBounds().withHeight(ComponentHeight));
+					selector->setBounds(childEditors[0]->getBounds().withHeight(getSelectorHeight()));
 					auto b = childEditors[0]->getBounds()
-												.withTop(getSelectorComboBox()->getBottom() + VerticalSpacing)
+												.withTop(selector->getBottom() + VerticalSpacing)
 												.withHeight(childEditors[0]->getRequiredSize().getHeight());
 					childEditors[0]->setBounds(b);
 				}
@@ -772,7 +974,7 @@ namespace sjf::generic_editor
 				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
-					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
+					getHeaderHeight() +
 					(expanded ? heightOfChildren() : 0);
 			}
 
@@ -781,7 +983,7 @@ namespace sjf::generic_editor
 				expanded = shouldBeExpanded;
 				updateParameterVisibility();
 
-				getSelectorComboBox()->setVisible(shouldBeExpanded);
+				updateSelectorVisibility();
 
 				jassert(childEditors.size() == static_cast<size_t>(getNumSelections()));
 				auto selected = static_cast<size_t>(getCurrentSelection());
@@ -809,13 +1011,49 @@ namespace sjf::generic_editor
 					selectorComboBox->setSelectedItemIndex(0);
 				}
 
+				if (const auto selectorComboBox = getSelectorComboBox())
+				{
+					juce::StringArray names;
+					for (auto i = 0; i < selectorComboBox->getNumItems(); ++i)
+						names.add(selectorComboBox->getItemText(i));
+					tabs.setTabNames(names);
+					tabs.setCurrentTabIndex(getCurrentSelection(), false);
+				}
+
 			}
 
 			[[nodiscard]] int getParametersHeight(const int width) const override
 			{
-				// without a selector parameter there is an extra combo box which isn't one of the paramComponents
+				// tabs, or without a selector parameter an extra combo box, which aren't paramComponents
+				// (a selector parameter's combo box is left out of the parameters while there are tabs)
 				return AutoEditor::getParametersHeight(width) +
-					(metadata.selectorParameter ? 0 : ComponentHeight + VerticalSpacing);
+					(useTabs || !metadata.selectorParameter ? getSelectorHeight() + VerticalSpacing : 0);
+			}
+
+			[[nodiscard]] int getSelectorHeight() const
+			{
+				return useTabs ? TabBar::Height : ComponentHeight;
+			}
+
+			void applySelectorStyle(const GenericEditor::SelectorStyle style) override
+			{
+				useTabs = style == GenericEditor::SelectorStyle::tabs;
+				// a selector parameter's combo box is one of the parameters, so leave it out of their layout instead
+				if (metadata.selectorParameter)
+				{
+					componentHiddenFromLayout = useTabs ? getSelectorComboBox() : nullptr;
+					updateParameterVisibility();
+				}
+				updateSelectorVisibility();
+			}
+
+			/** Shows the tabs or the combo box (when it isn't a parameter, otherwise see applySelectorStyle()). */
+			void updateSelectorVisibility()
+			{
+				tabs.setVisible(useTabs && expanded);
+				if (!metadata.selectorParameter)
+					if (const auto selectorComboBox = getSelectorComboBox())
+						selectorComboBox->setVisible(!useTabs && expanded);
 			}
 
 			[[nodiscard]] int getCurrentSelection() const
@@ -851,6 +1089,10 @@ namespace sjf::generic_editor
 				return nullptr;
 			}
 
+		private:
+			TabBar tabs; ///< shown instead of the combo box in tab style, see GenericEditor::setSelectorStyle()
+			bool useTabs{false};
+
 			JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DeviceSelectorEditor)
 		};
 
@@ -870,6 +1112,12 @@ namespace sjf::generic_editor
 			void resized() override
 			{
 				AutoEditor::resized();
+
+				// AutoEditor::resized() doesn't lay out the children of a collapsed editor, so they must stay hidden
+				// (and positioning them from their old bounds would move them further down each time)
+				visibleBand.setVisible(expanded);
+				if (!expanded)
+					return;
 
 				auto y = childEditors[0]->getBounds().getY();
 
@@ -933,7 +1181,7 @@ namespace sjf::generic_editor
 				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
-					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
+					getHeaderHeight() +
 					(expanded ? heightOfChildren() : 0);
 			}
 
@@ -949,6 +1197,7 @@ namespace sjf::generic_editor
 				for (const auto other : otherChildEditors)
 					other->setVisible(expanded);
 
+				visibleBand.setVisible(expanded);
 				onLayoutChanged();
 			}
 
@@ -1991,7 +2240,7 @@ namespace sjf::generic_editor
 				return (!expanded ? 0 : getParametersHeight(width)) +
 					VerticalSpacing // extra spacing at bottom
 					+ (presetPanel ? PresetPanelHeight + VerticalSpacing : 0) +
-					juce::jmax<int>(titleLabel.getHeight(), collapseButton.getHeight()) + VerticalSpacing +
+					getHeaderHeight() +
 					juce::jmax<int>((expanded ? heightOfChildren() : 0), heightOfListComponents);
 			}
 
@@ -2090,6 +2339,27 @@ namespace sjf::generic_editor
 			jassertfalse;
 			return nullptr;
 		}
+
+		/** Adds the groups with their own page, in the order they appear in the tree. */
+		void findPageGroups(const helpers::ParameterFactory::GroupMetadata& metadata,
+							std::vector<const helpers::ParameterFactory::GroupMetadata*>& pageGroups)
+		{
+			for (const auto& child : metadata.children)
+			{
+				if (isPage(child))
+				{
+					// a page's editor has to stay in the tree, so its parents must lay out all of their subgroups
+					jassert(!metadata.isSelectorGroup() && !metadata.isDynamicProcessorSequenceGroup() && !metadata.isMultiBandProcessor());
+					jassert(!containsPage(child)); // pages can't contain other pages
+					pageGroups.push_back(&child);
+				}
+				else
+				{
+					findPageGroups(child, pageGroups);
+				}
+			}
+		}
+
 	} // namespace
 
 	GenericEditor::GenericEditor(juce::AudioProcessorValueTreeState& apvts_, juce::AudioProcessor& processor_,
@@ -2097,7 +2367,8 @@ namespace sjf::generic_editor
 								 UndoManager* undoManager_,
 								helpers::PresetManager::AfterSaveCallback mainPresetPanelAfterSave,
 								helpers::PresetManager::AfterLoadCallback mainPresetPanelAfterLoad,
-								const SliderStyle sliderStyle_)
+								const SliderStyle sliderStyle_,
+								const SelectorStyle selectorStyle_)
 	: AudioProcessorEditor(processor_)
 	, helpers::PresetManager::APVTSProvider(apvts_)
 	, undoManager(undoManager_)
@@ -2122,6 +2393,7 @@ namespace sjf::generic_editor
 						undoManager)
 	, tooltipWindow(this)
 	, sliderStyle(sliderStyle_)
+	, selectorStyle(selectorStyle_)
 	{
 		LookAndFeel::setDefaultLookAndFeel(&lookAndFeel);
 		// if (auto lnf4 = dynamic_cast<juce::LookAndFeel_V4*>(&getLookAndFeel()))
@@ -2161,7 +2433,23 @@ namespace sjf::generic_editor
 
 		autoEditor->buildChildEditors();
 		autoEditor->initialisePresetPanel(true);
-		autoEditor->setSliderStyle(sliderStyle);
+		autoEditor->setStyles(sliderStyle, selectorStyle);
+
+		auto tabBar = std::make_unique<TabBar>();
+		tabBar->onTabChanged = [this](const int index){ showPage(index); };
+		tabBar->onPopupMenu = [this](const int index){
+			if (index >= 0 && static_cast<size_t>(index) < pages.size() && pages[static_cast<size_t>(index)].onPopupMenu)
+				pages[static_cast<size_t>(index)].onPopupMenu();
+		};
+		tabBar->getColourForTab = [this](const int index){
+			if (index < 0 || static_cast<size_t>(index) >= pages.size())
+				return juce::Colour{};
+			const auto group = pages[static_cast<size_t>(index)].group;
+			return group ? getPageColour(*group) : getDefaultPageColour();
+		};
+		pageTabs = std::move(tabBar);
+		addChildComponent(*pageTabs);
+		initialisePages(metadata_);
 
 
 		addAndMakeVisible(tooltipWindow);
@@ -2191,15 +2479,131 @@ namespace sjf::generic_editor
 		}
 	}
 
+	void GenericEditor::initialisePages(const helpers::ParameterFactory::GroupMetadata& metadata)
+	{
+		std::vector<const helpers::ParameterFactory::GroupMetadata*> pageGroups;
+		findPageGroups(metadata, pageGroups);
+
+		for (const auto group : pageGroups)
+		{
+			auto name = group->properties[pageProperty].toString();
+			if (name.isEmpty())
+			{
+				if (const auto parameterGroup = getTopLevelParameterGroup(processor.getParameterTree(), *group))
+					name = helpers::ParameterFactory::getNameWithoutParentPrefix(*parameterGroup);
+			}
+			pages.push_back({name, group->groupID, group, nullptr, {}});
+		}
+
+		// without any pages everything is on one page, which is only shown in the tab bar next to extra pages
+		if (pageGroups.empty())
+			pages.push_back({"Main", {}, nullptr, nullptr, {}});
+
+		updatePageTabs();
+		showPage(0);
+	}
+
+	void GenericEditor::addExtraPage(const juce::String& name, juce::Component& component, std::function<void()> onPopupMenu)
+	{
+		pages.push_back({name, {}, nullptr, &component, std::move(onPopupMenu)});
+		addChildComponent(component);
+		updatePageTabs();
+		showPage(getCurrentPage());
+	}
+
+	void GenericEditor::updatePageTabs()
+	{
+		const auto selected = juce::jmax(0, getCurrentPage());
+		juce::StringArray names;
+		for (const auto& page : pages)
+			names.add(page.name);
+		auto& tabBar = dynamic_cast<TabBar&>(*pageTabs);
+		tabBar.setTabNames(names);
+		{
+			// showPage() is called by whoever changed the pages
+			const juce::ScopedValueSetter svs{tabBar.onTabChanged, {}};
+			tabBar.setCurrentTabIndex(selected, false);
+		}
+		pageTabs->setVisible(pages.size() > 1);
+		if (!getLocalBounds().isEmpty()) // not while the editor is being created
+			resized();
+	}
+
+	void GenericEditor::showPage(const int index)
+	{
+		if (index < 0 || static_cast<size_t>(index) >= pages.size())
+			return;
+
+		const auto& page = pages[static_cast<size_t>(index)];
+		for (const auto& p : pages)
+			if (p.extraComponent)
+				p.extraComponent->setVisible(p.extraComponent == page.extraComponent);
+
+		viewport.setVisible(page.extraComponent == nullptr);
+		repaint(); // see paint()
+		if (page.extraComponent)
+			return;
+
+		const auto usePages = std::ranges::any_of(pages, [](const Page& p){ return p.groupID.isNotEmpty(); });
+		if (const auto autoEditor = dynamic_cast<AutoEditor*>(mainEditor.get()))
+		{
+			// the main page only exists without other parameter pages, and only looks like a page next to extra pages
+			autoEditor->setDrawnAsPage(!usePages && pages.size() > 1);
+			autoEditor->showPage(page.groupID, usePages);
+			autoEditor->onLayoutChanged();
+		}
+		viewport.setViewPosition(0, 0);
+	}
+
+	void GenericEditor::setCurrentPage(const int index)
+	{
+		pageTabs->setCurrentTabIndex(index); // calls showPage()
+	}
+
+	int GenericEditor::getCurrentPage() const noexcept
+	{
+		return pageTabs->getCurrentTabIndex();
+	}
+
+	void GenericEditor::setGroupSelectorStyle(helpers::ParameterFactory::GroupMetadata& group, const SelectorStyle style)
+	{
+		group.properties.set(selectorStyleProperty, static_cast<int>(style));
+	}
+
+	void GenericEditor::setGroupAsPage(helpers::ParameterFactory::GroupMetadata& group, const juce::String& pageName,
+									   const juce::Colour colour)
+	{
+		group.properties.set(pageProperty, pageName);
+		if (colour.isTransparent())
+			group.properties.remove(pageColourProperty);
+		else
+			group.properties.set(pageColourProperty, colour.toString());
+	}
+
+
 	void GenericEditor::setSliderStyle(const SliderStyle newStyle)
 	{
 		if (sliderStyle == newStyle)
 			return;
 
 		sliderStyle = newStyle;
+		applyStyles();
+	}
+
+	void GenericEditor::setSelectorStyle(const SelectorStyle newStyle)
+	{
+		if (selectorStyle == newStyle)
+			return;
+
+		selectorStyle = newStyle;
+		applyStyles();
+	}
+
+	void GenericEditor::applyStyles()
+	{
 		if (const auto autoEditor = dynamic_cast<AutoEditor*>(mainEditor.get()))
 		{
-			autoEditor->setSliderStyle(sliderStyle);
+			autoEditor->setStyles(sliderStyle, selectorStyle);
 			autoEditor->onLayoutChanged();
 		}
 	}
@@ -2227,6 +2631,16 @@ namespace sjf::generic_editor
 		bounds.removeFromLeft(AutoEditor::HorizontalSpacing);
 		bounds.removeFromRight(AutoEditor::HorizontalSpacing);
 
+		if (pageTabs && pageTabs->isVisible())
+		{
+			pageTabs->setBounds(bounds.removeFromTop(TabBar::Height));
+			bounds.removeFromTop(AutoEditor::VerticalSpacing);
+		}
+
+		for (const auto& page : pages)
+			if (page.extraComponent)
+				page.extraComponent->setBounds(bounds);
+
 		const auto pos = viewport.getViewPosition();
 		viewport.setBounds(bounds);
 
@@ -2247,6 +2661,19 @@ namespace sjf::generic_editor
 		static const auto bg = sjf::gui::LookAndFeel::createBackground();
 
 		g.drawImageTransformed(bg, juce::AffineTransform{});
+
+		// extra pages (e.g. a mod matrix) may not draw a background, so give them the same one as the other pages
+		for (const auto& page : pages)
+		{
+			if (page.extraComponent && page.extraComponent->isVisible())
+			{
+				const auto bounds = page.extraComponent->getBounds();
+				g.setColour(getDefaultPageColour());
+				g.fillRect(bounds);
+				g.setColour(getUIColour(this, juce::LookAndFeel_V4::ColourScheme::UIColour::outline));
+				g.drawRect(bounds);
+			}
+		}
 	}
 
 	void GenericEditor::timerCallback()

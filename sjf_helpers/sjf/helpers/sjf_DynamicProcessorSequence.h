@@ -467,7 +467,8 @@ private:
     			}
 
     			for (auto i = 0ul; i < NumProcessors; ++i)
-    				pendingResets[i] = needsReset[i];
+    				if (needsReset[i])
+						pendingResets[i].store(true);
 
     			activeControlSequence = varToSequence(*prop);
     			sequenceBuffer.editData([this](SequenceOrder& seq){seq = activeControlSequence;});

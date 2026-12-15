@@ -288,6 +288,8 @@ public:
         sequence.setPositionInfo(positionInfo);
     }
 
+    int getLatencySamples() { return sequence.getLatencySamples(); }
+
 private:
 
     using Filter = helpers::BypassWrapper<SVF<>, helpers::bypass_wrapper_config::Bypass>;

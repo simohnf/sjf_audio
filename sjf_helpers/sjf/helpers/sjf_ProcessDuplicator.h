@@ -108,7 +108,7 @@ struct ProcessorDuplicator
 
 	int getLatencySamples()
     {
-    	return sjf::optional_calls::getLatencySamples(processors[0]);
+    	return processors.isEmpty() ? 0 : sjf::optional_calls::getLatencySamples(*processors[0]);
     }
 
 	void attachToState (juce::ValueTree& parentTree)

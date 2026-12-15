@@ -368,6 +368,15 @@ private:
 
 		const auto latency = getLatencySamples();
 
+		if (latency == 0)
+		{
+			latencyDelay.setDelay(0.0f);
+			return;
+		}
+
+		if (juce::exactlyEqual(latencyDelay.getDelay(), 0.0f))
+			latencyDelay.reset(); // wasn't running, so contents are stale
+
 		if (latency > latencyDelay.getMaximumDelayInSamples())
 		{
 			needsResize = true;

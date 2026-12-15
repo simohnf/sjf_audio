@@ -114,8 +114,11 @@ namespace sjf::helpers
                 // after processing, as the processor may have changed its latency
                 const auto factor = static_cast<int>(oversampling->getOversamplingFactor());
                 const auto processorLatency = sjf::optional_calls::getLatencySamples(processor);
-                latencyPadding.setDelay(static_cast<float>((factor - processorLatency % factor) % factor));
-                latencyPadding.process(upsampledContext);
+                if (const auto padding = (factor - processorLatency % factor) % factor; padding > 0)
+                {
+                    latencyPadding.setDelay(static_cast<float>(padding));
+                    latencyPadding.process(upsampledContext);
+                }
 
                 oversampling->processSamplesDown(context.getOutputBlock());
             }

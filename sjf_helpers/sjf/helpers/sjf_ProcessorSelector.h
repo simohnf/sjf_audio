@@ -155,7 +155,7 @@ public:
     /** The maximum latency of all the processors.
      *		Other processors are delayed to align with the maximum latency
      */
-    int getLatencySamples() const
+    int getLatencySamples()
     {
         auto maxLatencySamples = 0;
 
@@ -314,7 +314,7 @@ private:
     }
 
 
-	int getProcessorLatencySamples(size_t index) const
+	int getProcessorLatencySamples(size_t index)
 	{
 		int latency = 0;
 

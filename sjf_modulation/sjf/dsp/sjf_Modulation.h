@@ -148,12 +148,6 @@ namespace sjf::dsp::modulation{
 			seq.setPositionInfo(positionInfo_);
 		}
 
-		int getLatencySamples()
-		{
-			return seq.getLatencySamples();
-		}
-
-
 		void attachToState (juce::ValueTree& parentTree)
 		{
 			seq.attachToState(parentTree);
@@ -356,11 +350,6 @@ namespace sjf::dsp::modulation{
 		void setPositionInfo(const juce::AudioPlayHead::PositionInfo& positionInfo_)
 		{
 			modulators.setPositionInfo(positionInfo_);
-		}
-
-		int getLatencySamples()
-		{
-			return modulators.getLatencySamples();
 		}
 
 		void attachAPVTS(juce::AudioProcessorValueTreeState& apvts_)

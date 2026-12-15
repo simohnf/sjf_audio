@@ -151,7 +151,7 @@ namespace sjf::helpers
 
     	int getLatencySamples()
         {
-        	return static_cast<int>(oversampling->getLatencyInSamples()) + sjf::optional_calls::getLatencySamples(processor);
+        	return (oversampling ? static_cast<int>(oversampling->getLatencyInSamples()) : 0) + sjf::optional_calls::getLatencySamples(processor);
         }
 
     	void attachToState (juce::ValueTree& parentTree)

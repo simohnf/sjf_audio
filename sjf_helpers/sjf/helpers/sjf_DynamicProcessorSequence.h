@@ -348,6 +348,8 @@ private:
 		if (activeSequence[0]==InactiveSlot)
 		{
 			// nothing in sequence, just bypass
+
+			latency.store(0);
 			return;
 		}
 

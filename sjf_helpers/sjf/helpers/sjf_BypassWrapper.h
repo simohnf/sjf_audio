@@ -209,8 +209,12 @@ public:
 
         inputBuffer.setSize(static_cast<int>(spec.numChannels), static_cast<int>(spec.maximumBlockSize));
 
-    	latencyDelay.prepare(spec);
-    	latencyDelay.setMaximumDelayInSamples(getLatencySamples() * 2 + 10);
+    	// OversamplingWrapper can call prepare on the audio thread, where the resize may be running
+    	if (!needsResize || juce::MessageManager::existsAndIsCurrentThread())
+    	{
+    		latencyDelay.prepare(spec);
+    		latencyDelay.setMaximumDelayInSamples(getLatencySamples() * 2 + 10);
+    	}
         reset();
     }
 
@@ -220,7 +224,8 @@ public:
         parameters.reset();
         dryRamp.setCurrentAndTargetValue(getDryTargetLevel());
         wetRamp.setCurrentAndTargetValue(getWetTargetLevel());
-    	latencyDelay.reset();
+    	if (!needsResize)
+    		latencyDelay.reset();
     }
 
     //==============================================================================
@@ -244,11 +249,6 @@ public:
             dryRamp.setTargetValue(getDryTargetLevel());
         }
 
-    	if (getLatencySamples() > latencyDelay.getMaximumDelayInSamples())
-    		asyncCallback.triggerUpdate();
-    	else
-			latencyDelay.setDelay(static_cast<float>(getLatencySamples()));
-
         if (!wetRamp.isSmoothing() && !dryRamp.isSmoothing() && juce::approximatelyEqual(wetRamp.getCurrentValue(), 0.0f))
         {
         	if constexpr (forceReset)
@@ -264,7 +264,7 @@ public:
 
         	juce::dsp::ProcessContextReplacing<float> delayContext(outputBlock);
 
-			latencyDelay.process(delayContext);
+			delayDrySignal(delayContext);
 
         	if (dryRamp.getCurrentValue() < 1.0f)
 				outputBlock.multiplyBy(dryRamp.getCurrentValue());
@@ -280,9 +280,8 @@ public:
 
             dryBlock.copyFrom(inputBlock);
         	juce::dsp::ProcessContextReplacing<float> delayContext(dryBlock);
-        	latencyDelay.process(delayContext);
-
             processor.process (context);
+        	delayDrySignal(delayContext); // after processing, as the processor may have changed its latency
             dryBlock.multiplyBy(dryRamp);
             outputBlock.multiplyBy(wetRamp);
             outputBlock.add(dryBlock);
@@ -359,6 +358,28 @@ public:
     }
 private:
 
+	void delayDrySignal(const juce::dsp::ProcessContextReplacing<float>& context)
+	{
+		if (needsResize)
+		{
+			context.getOutputBlock().clear();
+			return;
+		}
+
+		const auto latency = getLatencySamples();
+
+		if (latency > latencyDelay.getMaximumDelayInSamples())
+		{
+			needsResize = true;
+			asyncCallback.triggerUpdate();
+			context.getOutputBlock().clear();
+			return;
+		}
+
+		latencyDelay.setDelay(static_cast<float>(latency));
+		latencyDelay.process(context);
+	}
+
 	void addChildParameters()
 	{
 		if constexpr( requires {processor.parameters;})
@@ -424,6 +445,7 @@ private:
     juce::AudioBuffer<float> inputBuffer;
     juce::LinearSmoothedValue<float> wetRamp, dryRamp;
 	juce::dsp::DelayLine<float> latencyDelay;
+	std::atomic<bool> needsResize{false}; // true: the audio thread mustn't touch the delay line
 
 	bool processorNeedsReset{false};
 
@@ -433,9 +455,9 @@ private:
 		[this, safeGuard = std::weak_ptr(guard)](){
 			if (!safeGuard.expired())
 			{
-				latencyDelay.setMaximumDelayInSamples(getLatencySamples() + 10);
-				latencyDelay.setDelay(static_cast<float>(getLatencySamples()));
-				reset();
+				// the line starts tiny (10 samples with no latency), so jump to 4096 before doubling
+				latencyDelay.setMaximumDelayInSamples(jmax(4096, latencyDelay.getMaximumDelayInSamples() * 2));
+				needsResize = false; // must be last
 			}
 		}};
 

@@ -17,6 +17,7 @@
 
 #include <sjf/helpers/sjf_HelperFunctions.h>
 #include <sjf/helpers/sjf_OptionalCalls.h>
+#include <sjf/helpers/sjf_AsyncCallbackInvoker.h>
 
 namespace sjf::helpers
 {
@@ -105,10 +106,14 @@ public:
     	fadeInSmoother.reset(spec.sampleRate, 0.05f);
     	fadeOutSmoother.reset(spec.sampleRate, 0.05f);
 	    sjf::helpers::functions::utilities::forEach (processors, [&spec](auto& proc) { proc.prepare (spec); });
-    	for (auto& dl : delayLines)
+    	// OversamplingWrapper can call prepare on the audio thread, where the resize may be running
+    	if (!needsResize || juce::MessageManager::existsAndIsCurrentThread())
     	{
-    		dl.prepare (spec);
-    		dl.setMaximumDelayInSamples(jmax(static_cast<int>(spec.sampleRate), getLatencySamples() * 2));
+    		for (auto& dl : delayLines)
+    		{
+    			dl.prepare (spec);
+    			dl.setMaximumDelayInSamples(jmax(juce::roundToInt(spec.sampleRate * 0.015), getLatencySamples() * 2));
+    		}
     	}
     	reset();
     }
@@ -120,9 +125,9 @@ public:
     	fadeOutSmoother.setCurrentAndTargetValue(0.0f);
     	lastActiveIndex = static_cast<size_t>(parameters.selectedProcessor.currentValue);
     	mainDelay = 0;
-    	for (auto& dl : delayLines)
-    		dl.reset();
-    	delayLines[mainDelay].setDelay(static_cast<float>(getLatencySamples() -getProcessorLatencySamples(static_cast<size_t>(parameters.selectedProcessor.currentValue))));
+    	if (!needsResize)
+    		for (auto& dl : delayLines)
+    			dl.reset();
 	    sjf::helpers::functions::utilities::forEach (processors, [](auto& proc) { proc.reset(); });
     }
 
@@ -194,15 +199,6 @@ private:
 	template <typename ProcessContextType>
     void processInternal (const ProcessContextType& context)
     {
-	    {
-			const auto latency = getLatencySamples();
-	    	for (auto& dl : delayLines)
-	    	{
-	    		if (dl.getMaximumDelayInSamples() < latency)
-	    			dl.setMaximumDelayInSamples(latency * 2);
-	    	}
-	    }
-
     	if (!fadeInSmoother.isSmoothing())
     	{
 
@@ -212,8 +208,8 @@ private:
     		{
     			lastActiveIndex = static_cast<size_t>(previousIndex);
     			mainDelay = (mainDelay + 1) & 1;
-    			delayLines[mainDelay].setDelay(static_cast<float>(getLatencySamples() - getProcessorLatencySamples(static_cast<size_t>(parameters.selectedProcessor.currentValue))));
-    			delayLines[mainDelay].reset();
+    			if (!needsResize)
+    				delayLines[mainDelay].reset();
     			fadeInSmoother .setCurrentAndTargetValue(0.0f);
     			fadeOutSmoother.setCurrentAndTargetValue(1.0f);
     			fadeInSmoother .setTargetValue(1.0f);
@@ -259,7 +255,25 @@ private:
 			(void)((Is == index ? (std::get<Is> (processors).process (context), true) : false) || ...);
 		}(std::make_index_sequence<sizeof...(Processors)>{});
 
-		delayLines[delayLineIndex].process(context);
+		if (needsResize)
+		{
+			context.getOutputBlock().clear();
+			return;
+		}
+
+		auto& dl = delayLines[delayLineIndex];
+		const auto latency = getLatencySamples();
+
+		if (latency > dl.getMaximumDelayInSamples())
+		{
+			needsResize = true;
+			asyncResize.triggerUpdate();
+			context.getOutputBlock().clear();
+			return;
+		}
+
+		dl.setDelay(static_cast<float>(latency - getProcessorLatencySamples(index)));
+		dl.process(context);
 	}
 
 	/**
@@ -334,6 +348,14 @@ private:
 	juce::LinearSmoothedValue<float> fadeInSmoother, fadeOutSmoother;
 	std::array<juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None>, 2> delayLines;
 	size_t mainDelay = 0;
+
+	std::atomic<bool> needsResize{false}; // true: the audio thread mustn't touch the delay lines
+	AsyncCallbackInvoker<std::function<void()>> asyncResize{[this]
+	{
+		for (auto& dl : delayLines)
+			dl.setMaximumDelayInSamples(jmax(4096, dl.getMaximumDelayInSamples() * 2));
+		needsResize = false; // must be last
+	}};
 
 };
 

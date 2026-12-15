@@ -77,7 +77,6 @@ public:
         size_t samplesProcessed = 0;
 
 
-        // TODO: positionInfo needs to be updated for each subblock....
         while (samplesProcessed < numSamples)
         {
 

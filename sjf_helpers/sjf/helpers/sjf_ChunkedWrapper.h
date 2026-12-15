@@ -82,8 +82,6 @@ public:
         {
 
             const auto chunkSize = std::min (MAX_CHUNK_SIZE, numSamples - samplesProcessed);
-        	positionInfo = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, static_cast<int>(chunkSize), spec);
-        	
         	sjf::optional_calls::setPositionInfo(processor, positionInfo);
         	chunkedMidiBuffer.clear();
         	if (midiBuffer)
@@ -100,6 +98,7 @@ public:
             processor.process (subContext);
 
             samplesProcessed += chunkSize;
+        	positionInfo = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, static_cast<int>(chunkSize), spec);
         	chunkedMidiBuffer.clear();
         }
     	midiBuffer = nullptr;

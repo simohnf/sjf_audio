@@ -272,8 +272,10 @@ private:
 			return;
 		}
 
-		dl.setDelay(static_cast<float>(latency - getProcessorLatencySamples(index)));
-		dl.process(context);
+		const auto dt = static_cast<float>(latency - getProcessorLatencySamples(index));
+		dl.setDelay(dt);
+		if (dt > 0.0f)
+			dl.process(context);
 	}
 
 	/**

@@ -191,9 +191,9 @@ private:
 
 			sjf::optional_calls::setPositionInfo(proc, pos);
 
-			latency_ += sjf::optional_calls::getLatencySamples(proc);
-
 			proc.process (context);
+
+			latency_ += sjf::optional_calls::getLatencySamples(proc);
 		});
 	}
     //==============================================================================

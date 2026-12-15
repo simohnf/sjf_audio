@@ -187,7 +187,7 @@ private:
 		auto latency_ = 0;
 
 		sjf::helpers::functions::utilities::forEach (processors,[&](auto& proc){
-			const auto pos = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, latency_, spec);
+			const auto pos = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, -latency_, spec); // negative, as input is delayed by the previous processors' latency
 
 			sjf::optional_calls::setPositionInfo(proc, pos);
 

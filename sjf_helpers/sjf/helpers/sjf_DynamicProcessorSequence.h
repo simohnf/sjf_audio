@@ -354,7 +354,7 @@ private:
 		auto latency_ = 0;
 		auto processDispatch = [&, chunkSize = context.getInputBlock().getNumSamples()](auto& proc, size_t index){
 
-			const auto pos = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, latency_, spec);
+			const auto pos = sjf::helpers::functions::utilities::advancePositionInfo(positionInfo, -latency_, spec); // negative, as input is delayed by the previous processors' latency
 
 			sjf::optional_calls::setPositionInfo(proc, pos);
 

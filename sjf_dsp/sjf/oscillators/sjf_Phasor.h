@@ -62,7 +62,7 @@ struct Phasor
     void setIncrement( const float inc )
     {
         jassert(inc < 1.0f && inc > -1.0f);
-        m_increment = inc >= 0.0f ? inc : 1.0f - inc;
+        m_increment = inc >= 0.0f ? inc : 1.0f + inc;
     }
 
     /**

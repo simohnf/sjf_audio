@@ -108,7 +108,7 @@ public:
     	for (auto& dl : delayLines)
     	{
     		dl.prepare (spec);
-    		dl.setMaximumDelayInSamples(jmax(static_cast<int>(spec.sampleRate), getLatencySamples() * 10));
+    		dl.setMaximumDelayInSamples(jmax(static_cast<int>(spec.sampleRate), getLatencySamples() * 2));
     	}
     	reset();
     }
@@ -198,8 +198,8 @@ private:
 			const auto latency = getLatencySamples();
 	    	for (auto& dl : delayLines)
 	    	{
-	    		if (dl.getMaximumDelayInSamples() < latency * 10)
-	    			dl.setMaximumDelayInSamples(latency * 10);
+	    		if (dl.getMaximumDelayInSamples() < latency)
+	    			dl.setMaximumDelayInSamples(latency * 2);
 	    	}
 	    }
 

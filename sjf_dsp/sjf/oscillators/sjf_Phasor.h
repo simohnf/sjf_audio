@@ -146,7 +146,9 @@ struct TempoSyncedPhasor
 				const auto num = SyncedRatesProvider::Numerator::getValues()[static_cast<size_t>(frequency.syncedNumerator.getParameterValue())];
 				const auto den = SyncedRatesProvider::Denominator::getValues()[static_cast<size_t>(frequency.syncedDenominator.getParameterValue())];
 				const auto periodPPQ = static_cast<double>(num * 4) / static_cast<double>(den);
-				const double positionInPeriod = std::fmod(*ppq, periodPPQ);
+				auto positionInPeriod = std::fmod(*ppq, periodPPQ);
+				if (positionInPeriod < 0.0) // fmod keeps the sign, and ppq can be negative (pre-roll or latency)
+					positionInPeriod += periodPPQ;
 				phasor.m_phase = static_cast<float>(positionInPeriod / periodPPQ);
 			}
 		}

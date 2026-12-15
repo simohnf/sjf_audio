@@ -90,6 +90,7 @@ namespace sjf::helpers
             else
             {
                 oversampling->reset();
+                latencyPadding.reset();
             }
             processor.reset();
 
@@ -109,6 +110,13 @@ namespace sjf::helpers
                 auto upsampledBlock = oversampling->processSamplesUp(context.getInputBlock());
                 juce::dsp::ProcessContextReplacing<float> upsampledContext{upsampledBlock};
                 processor.process(upsampledContext);
+
+                // after processing, as the processor may have changed its latency
+                const auto factor = static_cast<int>(oversampling->getOversamplingFactor());
+                const auto processorLatency = sjf::optional_calls::getLatencySamples(processor);
+                latencyPadding.setDelay(static_cast<float>((factor - processorLatency % factor) % factor));
+                latencyPadding.process(upsampledContext);
+
                 oversampling->processSamplesDown(context.getOutputBlock());
             }
             else
@@ -151,7 +159,13 @@ namespace sjf::helpers
 
     	int getLatencySamples()
         {
-        	return (oversampling ? static_cast<int>(oversampling->getLatencyInSamples()) : 0) + sjf::optional_calls::getLatencySamples(processor);
+        	const auto processorLatency = sjf::optional_calls::getLatencySamples(processor);
+        	if (!oversampling)
+        		return processorLatency;
+
+        	// processor latency is in upsampled samples, so round up to match latencyPadding
+        	const auto factor = static_cast<int>(oversampling->getOversamplingFactor());
+        	return static_cast<int>(oversampling->getLatencyInSamples()) + (processorLatency + factor - 1) / factor;
         }
 
     	void attachToState (juce::ValueTree& parentTree)
@@ -185,10 +199,13 @@ namespace sjf::helpers
             upsampledSpec.sampleRate *= std::pow(2, parameters.ratio.currentValue);
             upsampledSpec.maximumBlockSize *= static_cast<uint32>(std::pow(2, parameters.ratio.currentValue));
             processor.prepare (upsampledSpec);
+            latencyPadding.prepare (upsampledSpec);
         }
 
         std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
         Processor processor;
+        // pads the processor's latency to a whole number of samples at the original rate (max needed is 15, at 16x)
+        juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> latencyPadding{15};
         juce::dsp::ProcessSpec spec{};
     	juce::MidiBuffer midiBuffer;
     };

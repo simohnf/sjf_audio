@@ -914,6 +914,18 @@ protected:
 	{
 		return createTrackedParameter(factory, tracker, parameterID, parameterName, ParameterHelpers::createNormalisableRange(minHz, maxHz, centreHz), defaultHz, mapping, att);
 	}
+
+	juce::RangedAudioParameter* createTrackedRatioParameter( ParameterFactory& factory,
+										FloatState& tracker,
+										const juce::ParameterID& parameterID,
+										const juce::String& parameterName,
+										const float min, const float max, const float centre, const float defaultValue,
+										const FloatMapping& mapping = {},
+										const juce::AudioParameterFloatAttributes& att = juce::AudioParameterFloatAttributes{}.withLabel(": 1")
+										)
+	{
+		return createTrackedParameter(factory, tracker, parameterID, parameterName, ParameterHelpers::createNormalisableRange(min, max, centre), defaultValue, mapping, att);
+	}
     //==============================================================================
     juce::RangedAudioParameter* createTrackedParameter (   ParameterFactory& factory,
                                     FloatState& tracker,

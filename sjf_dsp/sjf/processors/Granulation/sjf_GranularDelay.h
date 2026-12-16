@@ -33,12 +33,13 @@ public:
                                     helpers::ParameterFactory& factory,
                                     const juce::String& paramID,
                                     const juce::String& paramName,
+                                    const juce::String& jitterName,
                                     const juce::NormalisableRange<float>& range,
                                     const float defaultValue,
                                     const FloatMapping& mapping,
                                     const juce::AudioParameterFloatAttributes& attributes)
             {
-                parent.createTrackedPercentParameter   (factory, jitter, paramID+"J", paramName + " Jitter", 0, 100, 50, 0);
+                parent.createTrackedPercentParameter   (factory, jitter, paramID+"J", jitterName, 0, 100, 50, 0);
 
                 auto jitterMapping = helpers::ParameterHelpers::getPercentMapping();
                 auto m = [mapping, this, jitterMapping](float x){
@@ -102,12 +103,12 @@ public:
             using att = juce::AudioParameterFloatAttributes;
             auto rateRange = juce::NormalisableRange<float>{1.0f, 500.0f, 0.01f};
             rateRange.setSkewForCentre(100.0f);
-            rate.createParameters(*this, *factory, "GRate", "Grate Rate", rateRange, 20.0f, {}, att{}.withLabel("Hz"));
-            length.createParameters(*this, *factory, "GLen", "Grain Length", {0.0f, 100.0f, 0.01f}, 100.0f, [](const float x){return juce::jmap(x*0.01f, 0.01f, 2.0f);}, att{}.withLabel("%"));
-            gain.createParameters(*this, *factory, "GGain", "Grain Gain", {-80.0f, 6.0f, 0.01f}, 0.0f, helpers::ParameterHelpers::getDecibelsMapping(), att{}.withLabel("dB"));
-            pan.createParameters(*this, *factory, "GPan", "Grain Pan", {-1.0f, 1.0f, 0.01f}, 0.0f, [](const float x){return (x+1.0f)*0.5f;}, att{}.withLabel(""));
-            density.createParameters(*this, *factory, "GDen", "Grain Density", {0.0f, 100.0f, 0.01f}, 100.0f, [](const float x){return (x*0.01f);}, att{}.withLabel("%"));
-            pitch.createParameters(*this, *factory, "GPit", "Grain Pitch", {-12.0f, 12.0f, 0.01f}, 0.0f, [](const float x){return std::pow(2.0f, x/12.0f);}, att{}.withLabel("st"));
+            rate.createParameters(*this, *factory, "GRate", "Grain Rate", "Rate Jitter", rateRange, 20.0f, {}, att{}.withLabel("Hz"));
+            length.createParameters(*this, *factory, "GLen", "Grain Length", "Length Jitter", {0.0f, 100.0f, 0.01f}, 100.0f, [](const float x){return juce::jmap(x*0.01f, 0.01f, 2.0f);}, att{}.withLabel("%"));
+            gain.createParameters(*this, *factory, "GGain", "Grain Gain", "Gain Jitter", {-80.0f, 6.0f, 0.01f}, 0.0f, helpers::ParameterHelpers::getDecibelsMapping(), att{}.withLabel("dB"));
+            pan.createParameters(*this, *factory, "GPan", "Grain Pan", "Pan Jitter", {-1.0f, 1.0f, 0.01f}, 0.0f, [](const float x){return (x+1.0f)*0.5f;}, att{}.withLabel(""));
+            density.createParameters(*this, *factory, "GDen", "Grain Density", "Density Jitter", {0.0f, 100.0f, 0.01f}, 100.0f, [](const float x){return (x*0.01f);}, att{}.withLabel("%"));
+            pitch.createParameters(*this, *factory, "GPit", "Grain Pitch", "Pitch Jitter", {-12.0f, 12.0f, 0.01f}, 0.0f, [](const float x){return std::pow(2.0f, x/12.0f);}, att{}.withLabel("st"));
             createTrackedPercentParameter(*factory, feedback, "FB", "Feedback", 0.0f, 100.0f, 50.0f, 0.0f);
 
             return factory;

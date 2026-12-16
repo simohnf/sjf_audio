@@ -137,7 +137,7 @@ public:
 					const auto mult = std::pow(2.0f, x);
 					return juce::jmin(static_cast<float>(spec.sampleRate * 0.49f), sampleRate.getParameterValue() * mult);
 				};
-				createTrackedParameter(*factory, outputFilterOctave, "OutFilt8ve", "Output Filter Octave", range, 0.0f, mapping, att);
+				createTrackedParameter(*factory, outputFilterOctave, "OutFilt8ve", "Output Filter 8ve", range, 0.0f, mapping, att);
 			}
 
 			if constexpr (AddJitter)

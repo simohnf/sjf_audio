@@ -32,18 +32,8 @@ public:
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-            {
-                 auto range = NormalisableRange<float>{ThresholdMin, ThresholdMax, 0.01f};
-                 range.setSkewForCentre(-6.0f);
-                 const auto attributes = AudioParameterFloatAttributes().withLabel("dB");
-                 createTrackedParameter(*factory, threshold, "Thr", "Threshold", range, ThresholdMax, {}, attributes);
-            }
-            {
-                auto range = NormalisableRange<float>{0, 200, 0.01f};
-                range.setSkewForCentre(5);
-                const auto attributes = AudioParameterFloatAttributes().withLabel("ms");
-                createTrackedParameter(*factory, release, "Rel", "Release", range, 10, {}, attributes);
-            }
+            createTrackedDecibelParameter(*factory, threshold, "Thr", "Threshold", ThresholdMin, ThresholdMax, -6.0f, ThresholdMax, {});
+            createTrackedTimeParameter(*factory, release, "Rel", "Release", 0.0f, 200.0f, 5.0f, 10.0f, {});
 
             return factory;
         }

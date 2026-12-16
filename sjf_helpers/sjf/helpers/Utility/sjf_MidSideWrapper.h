@@ -52,8 +52,7 @@ public:
                 if constexpr (StereoSpread)
                 {
                 	const auto mapping = [](const float x){ return x*0.01f*0.5f;};
-                	const auto att = juce::AudioParameterFloatAttributes{}.withLabel("%");
-	                createTrackedParameter(*targetFactory, spread, "Spread", "Stereo Spread", {0.0f, 200.0f, 0.01f}, 100.0f, mapping, att);
+	                createTrackedPercentParameter(*targetFactory, spread, "Spread", "Stereo Spread", 0.0f, 200.0f, 100.0f, 100.0f, mapping);
                 }
              
             }

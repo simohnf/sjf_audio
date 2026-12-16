@@ -207,20 +207,17 @@ public:
             // Delay Times
             {
                 auto createTrackedOffsetParameter = [&](helpers::ParameterFactory& factoryToUse, size_t channel){
-                    auto offsetRange = NormalisableRange<float>{-33.0f, 33.0f, 0.001f};
-                    offsetRange.setSkewForCentre(0.0f);
                     auto offsetMapping = [&](const float x) {
                         return std::pow(2.0f, x * 0.01f);
                     };
-                    const auto offsetAttributes = juce::AudioParameterFloatAttributes{}.withLabel("%");
                 	if constexpr (hasTempoSync)
                 	{
-                		createTrackedParameter(factoryToUse, offsets[channel], "Offset", "Offset", offsetRange, 0.0f, offsetMapping, offsetAttributes);
+                		createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset", "Offset", -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping);
                 	}
                 	else
                 	{
                 		const auto& str = delayTimeStrings[channel];
-                		createTrackedParameter(factoryToUse, offsets[channel], "Offset"+str.substring(0, 1), "Offset "+str, offsetRange, 0.0f, offsetMapping, offsetAttributes);
+                		createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset"+str.substring(0, 1), "Offset "+str, -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping);
                 	}
                 };
 
@@ -264,10 +261,7 @@ public:
                     if constexpr (hasDetune)
                     {
                         auto& detune = detunes[i];
-                        auto range = juce::NormalisableRange<float>{ -100.0f, 100.0f, 0.01f };
-                        const auto attributes = juce::AudioParameterFloatAttributes{}   .withLabel("cents");
-                        const auto mapping = [&](const float x){ return x * 0.01f;};
-                        createTrackedParameter  (*factory, detune, "Detune" + str.substring(0, 1),  "Detune "+ str,  range, 0.0f, mapping, attributes);
+                        createTrackedCentsParameter(*factory, detune, "Detune" + str.substring(0, 1), "Detune " + str, -100.0f, 100.0f, 0.0f, 0.0f);
                     }
                 }
             }
@@ -293,10 +287,7 @@ public:
             // Feedback
             if constexpr (hasFeedback)
             {
-                const auto range = juce::NormalisableRange<float>{ 0.0f, 100.0f, 0.01f };
-                const auto attributes = juce::AudioParameterFloatAttributes{}   .withLabel("%");
-                const auto mapping = [&](const float x){ return x * 0.01f;};
-                createTrackedParameter  (*factory, feedback, "Feedback",  "Feedback",  range, 0.0f, mapping, attributes);
+                createTrackedPercentParameter(*factory, feedback, "Feedback", "Feedback", 0.0f, 100.0f, 50.0f, 0.0f);
             }
 
             // Saturation
@@ -305,11 +296,8 @@ public:
                 createTrackedParameter(*factory, saturation, "Saturation",  "Saturation",  false);
 
                 createTrackedParameter(*factory, saturationType, "SaturationType", "Saturation Type", Saturation::getNames(), 0);
-                const auto range = juce::NormalisableRange<float>{ 0.0f, 100.0f, 0.01f };
-                const auto attributes = juce::AudioParameterFloatAttributes{}
-                .withLabel("%");
                 const auto mapping = [&](const float x){ return jmap(x * 0.01f, 0.01f, 1.0f);};
-                createTrackedParameter  (*factory, drive, "Drive",  "Drive",  range, 0.0f, mapping, attributes);
+                createTrackedPercentParameter(*factory, drive, "Drive", "Drive", 0.0f, 100.0f, 50.0f, 0.0f, mapping);
             }
 
             return factory;

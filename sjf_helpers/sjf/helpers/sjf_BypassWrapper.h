@@ -132,11 +132,7 @@ public:
 
             	if constexpr (hasMix)
             	{
-            		const auto range = juce::NormalisableRange<float>{ 0.0f, 100.0f, 0.01f };
-            		const auto attributes = juce::AudioParameterFloatAttributes{}
-            		.withLabel("%");
-            		const auto mapping = [&](const float x){ return x * 0.01f;};
-            		auto p = createTrackedParameter (*targetFactory, mix, "Mix", "Mix", range, DefaultMixLevel::defaultLevel, mapping, attributes);
+            		auto p = createTrackedPercentParameter(*targetFactory, mix, "Mix", "Mix", 0.0f, 100.0f, 50.0f, DefaultMixLevel::defaultLevel);
             		ParameterFactory::setTooltip(p, "Set the mix of dry/wet signals for this processor (100% means fully wet).");
             	}
             	else

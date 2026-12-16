@@ -54,7 +54,7 @@ public:
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-            createTrackedParameter(*factory, drive, "Drive", "Drive", {1.0f, 10.0f, 0.001f}, 1.0f);
+            createTrackedParameter(*factory, drive, "Drive", "Drive", {1.0f, 10.0f, 0.01f}, 1.0f);
         	if constexpr (WaveshaperTypes::numSaturators > 1)
 				createTrackedParameter(*factory, waveshaper, "Type", "Type", WaveshaperTypes::getNames(), 0);
         	else

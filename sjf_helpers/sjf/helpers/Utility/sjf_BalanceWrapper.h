@@ -40,10 +40,8 @@ namespace sjf::helpers
 
 				if (targetFactory)
 				{
-					const auto range = juce::NormalisableRange<float>{ -100.0f, 100.0f, 0.01f };
-					const auto attributes = juce::AudioParameterFloatAttributes{}.withLabel("%");
 					auto mapping = [](const float x){ return (0.5f * (1.0f + (x*0.01f)));};
-					createTrackedParameter (*targetFactory, balance, "Balance", "Balance", range, 0.0f, mapping, attributes);
+					createTrackedPercentParameter(*targetFactory, balance, "Balance", "Balance", -100.0f, 100.0f, 0.0f, 0.0f, mapping);
 				}
 				else
 				{

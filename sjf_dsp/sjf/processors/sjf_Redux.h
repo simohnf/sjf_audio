@@ -115,16 +115,14 @@ public:
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
 			{
-				auto range = juce::NormalisableRange<float> {20.0f, 40000.0f, 0.01f};
-            	range.setSkewForCentre(5000.0f);
-            	const auto att  = juce::AudioParameterFloatAttributes{}.withLabel("Hz");
-            	const auto mapping = [this, range](const float x){
-            		const auto sr = juce::jmin(static_cast<float>(spec.sampleRate), range.end);
+				constexpr auto maxSampleRate = 40000.0f;
+            	const auto mapping = [this](const float x){
+            		const auto sr = juce::jmin(static_cast<float>(spec.sampleRate), maxSampleRate);
             		if (x >= sr)
             			return 1.0f;
             		return x / sr;
             	};
-            	createTrackedParameter(*factory, sampleRate, "SR", "Sample Rate", range, 40000.0f, mapping, att);
+            	createTrackedFrequencyParameter(*factory, sampleRate, "SR", "Sample Rate", 20.0f, maxSampleRate, 5000.0f, maxSampleRate, mapping);
 			}
 
 			if constexpr (AddFilters)
@@ -142,8 +140,7 @@ public:
 
 			if constexpr (AddJitter)
 			{
-				const auto att  = juce::AudioParameterFloatAttributes{}.withLabel("%");
-				createTrackedParameter(*factory, jitter, "Jitter", "Jitter", {0.0f, 100.0f, 0.01f}, 0.0f, [](const float x){ return x * 0.01f * 0.25f;}, att);
+				createTrackedPercentParameter(*factory, jitter, "Jitter", "Jitter", 0.0f, 100.0f, 50.0f, 0.0f, [](const float x){ return x * 0.01f * 0.25f;});
 			}
 
             return factory;

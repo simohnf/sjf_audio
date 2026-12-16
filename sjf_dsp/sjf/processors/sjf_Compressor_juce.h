@@ -28,30 +28,10 @@ namespace sjf::dsp
 			std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
 			{
 				auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-				{
-					 auto range = NormalisableRange<float>{-60.0f, 0.0f, 0.01f};
-					 range.setSkewForCentre(-6.0f);
-					 const auto attributes = AudioParameterFloatAttributes().withLabel("dB");
-					 createTrackedParameter(*factory, threshold, "Thr", "Threshold", range, range.end, {}, attributes);
-				}
-				{
-					auto range = NormalisableRange<float>{1, 30, 0.01f};
-					range.setSkewForCentre(2);
-					const auto attributes = AudioParameterFloatAttributes().withLabel(": 1");
-					createTrackedParameter(*factory, ratio, "Rat", "Ratio", range, 1.1f, {}, attributes);
-				}
-				{
-					auto range = NormalisableRange<float>{0, 200, 0.01f};
-					range.setSkewForCentre(100);
-					const auto attributes = AudioParameterFloatAttributes().withLabel("ms");
-					createTrackedParameter(*factory, attack, "Att", "Attack", range, 10, {}, attributes);
-				}
-				{
-					auto range = NormalisableRange<float>{0, 5000, 0.01f};
-					range.setSkewForCentre(10);
-					const auto attributes = AudioParameterFloatAttributes().withLabel("ms");
-					createTrackedParameter(*factory, release, "Rel", "Release", range, 100, {}, attributes);
-				}
+				createTrackedDecibelParameter(*factory, threshold, "Thr", "Threshold", -60.0f, 0.0f, -6.0f, 0.0f, {});
+				createTrackedRatioParameter(*factory, ratio, "Rat", "Ratio", 1.0f, 30.0f, 2.0f, 1.1f);
+				createTrackedTimeParameter(*factory, attack, "Att", "Attack", 0.0f, 200.0f, 100.0f, 10.0f, {});
+				createTrackedTimeParameter(*factory, release, "Rel", "Release", 0.0f, 5000.0f, 10.0f, 100.0f, {});
 
 				return factory;
 			}

@@ -41,14 +41,8 @@ namespace sjf::dsp
 				std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
 				{
 					auto factory = helpers::ParameterFactory::create (factoryID, factoryName, true, false);
-					{
-						auto att = juce::AudioParameterFloatAttributes().withLabel("%");
-						createTrackedParameter  (*factory, amount, "Amount",  "Amount",  { 0.0f, 100.0f, 0.01f }, 0.0f,[](const float x){ return std::sqrt(x * 0.005f);}, att);
-					}
-					{
-						auto att = juce::AudioParameterFloatAttributes().withLabel("%");
-						createTrackedParameter  (*factory, shape, "Shape",  "Shape",  { 0.0f, 100.0f, 0.01f }, 0.0f,[](const float x){ return x * 0.01f;}, att);
-					}
+					createTrackedPercentParameter(*factory, amount, "Amount", "Amount", 0.0f, 100.0f, 50.0f, 0.0f, [](const float x){ return std::sqrt(x * 0.005f);});
+					createTrackedPercentParameter(*factory, shape, "Shape", "Shape", 0.0f, 100.0f, 50.0f, 0.0f);
 
 					shapeSmoothers = helpers::ParameterFactory::create("Shape", "Shape");
 					createTrackedParameter  (*shapeSmoothers, secondOrder, "2nd",  "2nd",  { 0.0f, 100.0f, 0.01f }, 0.0f,[this](const float){ return std::sqrt(1.0f - shape.getParameterValue()*0.01f);});

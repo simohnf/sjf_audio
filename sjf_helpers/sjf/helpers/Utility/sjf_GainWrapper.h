@@ -63,20 +63,12 @@ namespace sjf::helpers
 
 					if constexpr (InputGain)
 					{
-						auto range = juce::NormalisableRange<float>{ InputConfig::Min, InputConfig::Max, 0.01f };
-						range.setSkewForCentre(InputConfig::Skew);
-						const auto attributes = juce::AudioParameterFloatAttributes{}.withLabel("dB");
-						const auto mapping = [](const float x){ return juce::Decibels::decibelsToGain(x);};
-						createTrackedParameter (*targetFactory, input, "InG", "Input Gain", range, InputConfig::Default, mapping, attributes);
+						createTrackedDecibelParameter(*targetFactory, input, "InG", "Input Gain", InputConfig::Min, InputConfig::Max, InputConfig::Skew, InputConfig::Default);
 					}
 
 					if constexpr (OutputGain)
 					{
-						auto range = juce::NormalisableRange<float>{ OutputConfig::Min, OutputConfig::Max, 0.01f };
-						range.setSkewForCentre(OutputConfig::Skew);
-						const auto attributes = juce::AudioParameterFloatAttributes{}.withLabel("dB");
-						const auto mapping = [&](const float x){ return juce::Decibels::decibelsToGain(x);};
-						createTrackedParameter (*targetFactory, output, "OutG", "Output Gain", range, OutputConfig::Default, mapping, attributes);
+						createTrackedDecibelParameter(*targetFactory, output, "OutG", "Output Gain", OutputConfig::Min, OutputConfig::Max, OutputConfig::Skew, OutputConfig::Default);
 					}
 				}
 				else

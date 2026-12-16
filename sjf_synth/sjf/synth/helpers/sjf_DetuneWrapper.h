@@ -42,9 +42,7 @@ public:
 				// the parameters are inserted into the wrapped processor's parameter tree
 				createTrackedParameter(*targetFactory, octave, "Octave", "Octave", -MaxOctaves, MaxOctaves, 0);
 				createTrackedParameter(*targetFactory, semitone, "Semitone", "Semitone", -12, 12, 0);
-				createTrackedParameter(*targetFactory, fine, "Fine", "Fine",
-									   sjf::helpers::ParameterHelpers::createNormalisableRange(-100.0f, 100.0f, 0.0f), 0.0f, {},
-									   juce::AudioParameterFloatAttributes{}.withLabel("cents"));
+				createTrackedCentsParameter(*targetFactory, fine, "Fine", "Fine", -100.0f, 100.0f, 0.0f, 0.0f); // tracked in semitones
 			}
 			else
 			{
@@ -63,7 +61,7 @@ public:
 
 		[[nodiscard]] float getFrequencyMultiplier() const
 		{
-			const auto semitones = static_cast<float>(octave.currentValue * 12 + semitone.currentValue) + fine.currentValue * 0.01f;
+			const auto semitones = static_cast<float>(octave.currentValue * 12 + semitone.currentValue) + fine.currentValue; // fine is mapped to semitones
 			return std::exp2(semitones / 12.0f);
 		}
 	private:

@@ -49,12 +49,8 @@ public:
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName, SupportPresets);
 
-            {
-                auto range = NormalisableRange<float>{ FrequencyRange::Min, FrequencyRange::Max, 0.1f };
-                range.setSkewForCentre(FrequencyRange::Skew);
-                const auto attributes = AudioParameterFloatAttributes().withLabel("Hz");
-                createTrackedParameter  (*factory, cutoff, "Cutoff",  "Cutoff Frequency",  range, FrequencyRange::Default, {}, attributes);
-            }
+            createTrackedFrequencyParameter(*factory, cutoff, "Cutoff", "Cutoff Frequency", FrequencyRange::Min, FrequencyRange::Max,
+                                            FrequencyRange::Skew, FrequencyRange::Default, {});
 
             if constexpr (NoResonance)
             {

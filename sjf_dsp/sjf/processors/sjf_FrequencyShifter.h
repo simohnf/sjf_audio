@@ -33,7 +33,8 @@ public:
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
             const auto att = juce::AudioParameterFloatAttributes{}.withLabel("Hz");
 
-            auto range = juce::NormalisableRange<float>{-10000.0f, 10000.0f, 0.001f};
+            // not createTrackedFrequencyParameter(): its range skews towards a centre, this one is symmetric around 0
+            auto range = juce::NormalisableRange<float>{-10000.0f, 10000.0f, 0.01f};
             range.skew = 0.25f;
             range.symmetricSkew = true;
             createTrackedParameter          (*factory, shift, "Shift",  "Frequency Shift",  range, 0.0f, {}, att);

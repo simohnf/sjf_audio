@@ -1225,7 +1225,7 @@ struct SyncedDurationParameter : sjf::helpers::AudioParametersBase
                     return spec.sampleRate * juce::jlimit(timeRange.start, timeRange.end, bar * div) * 0.001f;
                 }
             };
-            auto p = createTrackedParameter  (*factory, time, "Time",  "Time  (ms)",  timeRange, defaultTimeMS, mapping, getDurationAttributes());
+            auto p = createTrackedParameter  (*factory, time, "Time",  "Time",  timeRange, defaultTimeMS, mapping, getDurationAttributes());
         	ParameterFactory::setTooltip(p, "Set the time in milliseconds");
         	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", false);
         }
@@ -1377,7 +1377,7 @@ struct SyncedFrequencyParameter : sjf::helpers::AudioParametersBase
                 }
             };
 
-            auto p = createTrackedParameter (*factory, frequency, "Freq", "Frequency  (Hz)", frequencyRange, defaultFrequency, mapping, getFrequencyAttributes());
+            auto p = createTrackedParameter (*factory, frequency, "Freq", "Frequency", frequencyRange, defaultFrequency, mapping, getFrequencyAttributes());
         	ParameterFactory::setTooltip(p, "Set the frequency in Hz.");
         	conditional_parameters::addCondition(*factory, p->getParameterID(), factoryID + "Sync", false);
         }

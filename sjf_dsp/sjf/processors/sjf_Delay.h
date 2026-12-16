@@ -267,7 +267,7 @@ public:
                         auto range = juce::NormalisableRange<float>{ -100.0f, 100.0f, 0.01f };
                         const auto attributes = juce::AudioParameterFloatAttributes{}   .withLabel("cents");
                         const auto mapping = [&](const float x){ return x * 0.01f;};
-                        createTrackedParameter  (*factory, detune, "Detune" + str.substring(0, 1),  "Detune "+ str +" (cents)",  range, 0.0f, mapping, attributes);
+                        createTrackedParameter  (*factory, detune, "Detune" + str.substring(0, 1),  "Detune "+ str,  range, 0.0f, mapping, attributes);
                     }
                 }
             }

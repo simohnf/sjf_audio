@@ -984,7 +984,8 @@ namespace sjf::generic_editor
 						sliders.push_back(std::make_unique<ParameterSlider>(paramName(param)));
 						const auto& s = sliders.back();
 						sliderAttachments.push_back(std::make_unique<SliderAttachment>(apvts, paramId(param), *s));
-						s->setTextValueSuffix(" " + dynamic_cast<juce::RangedAudioParameter*>(param)->getLabel());
+						if (const auto unit = dynamic_cast<juce::RangedAudioParameter*>(param)->getLabel(); unit.isNotEmpty())
+							s->setTextValueSuffix(" " + unit); // no trailing space for parameters without a unit
 						s->setTextBoxStyle(juce::Slider::TextBoxRight, false, s->getTextBoxWidth(),
 										   s->getTextBoxHeight());
 

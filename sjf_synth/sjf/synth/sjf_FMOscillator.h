@@ -57,7 +57,7 @@ public:
 		return juce::String{"FM"};
 	}
 
-	static constexpr std::array<float, 18> coarseRatios{0.25f, 0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f};
+	static constexpr std::array<float, 12> coarseRatios{0.25f, 0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f};
 
 	struct Parameters : public helpers::AudioParametersBase
 	{
@@ -70,15 +70,25 @@ public:
 		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
 		{
 			auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, modulationType, "Type", "Modulation Type", {"Phase", "Frequency"}, 0), "Use phase modulation or frequency modulation.");
-			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, routing, "Route", "Routing", {"Parallel", "Series"}, 0), "Parallel: both modulators drive the carrier. Series: one modulator drives the other.");
+			{
+				const auto p = createTrackedParameter(*factory, modulationType, "Type", "Modulation Type", {"Phase", "Frequency"}, 0);
+				sjf::helpers::ParameterFactory::setTooltip(p, "Use phase modulation or frequency modulation.");
+				if (const auto modulatable = dynamic_cast<sjf::helpers::parameters::ParameterBase*>(p))
+					modulatable->setModulatable(false);
+			}
+			{
+				const auto p = createTrackedParameter(*factory, routing, "Route", "Routing", {"Parallel", "Series"}, 0);
+				sjf::helpers::ParameterFactory::setTooltip(p, "Parallel: both modulators drive the carrier. Series: one modulator drives the other.");
+				if (const auto modulatable = dynamic_cast<sjf::helpers::parameters::ParameterBase*>(p))
+					modulatable->setModulatable(false);
+			}
 			return factory;
 		}
 
 		/** Creates the parameters for one modulator on its own (child) factory, while tracking them here */
 		void createModulatorParameters (helpers::ParameterFactory& factory, const size_t index)
 		{
-			const juce::StringArray ratioNames{"0.25", "0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"};
+			const juce::StringArray ratioNames{"1/4", "1/2", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
 			jassert(static_cast<size_t>(ratioNames.size()) == coarseRatios.size());
 
 			createTrackedParameter(factory, modOn[index], "On", "On", index == 0);

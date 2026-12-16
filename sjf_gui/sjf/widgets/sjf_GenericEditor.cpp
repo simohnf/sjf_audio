@@ -3,6 +3,7 @@
 //
 #include <JuceHeader.h>
 #include "sjf_GenericEditor.h"
+#include "sjf_XYPad.h"
 #include <sjf/helpers/sjf_DynamicProcessorSequence.h>
 
 namespace sjf::generic_editor
@@ -222,6 +223,7 @@ namespace sjf::generic_editor
 			static constexpr auto PresetPanelHeight = 25;
 			static constexpr auto ButtonWidth = 25;
 			static constexpr auto ButtonLabelWidth = 65;
+			static constexpr auto LinearXYPadSize = 240; // with knobs or number boxes, XY pads are as wide as two of them
 			static constexpr auto LabelInset = 5; // space between the left edge of a label and its text
 			static constexpr auto KnobColumnWidth = 120; // enough for most parameter names, longer ones are cut short
 			static constexpr auto KnobColumnSpacing = 3; // included in KnobColumnWidth
@@ -339,31 +341,15 @@ namespace sjf::generic_editor
 				if (expanded)
 				{
 					jassert(paramComponents.size() == paramNames.size());
-					y += forEachParameterCell(getWidth(), [&](const size_t i, juce::Rectangle<int> cell)
+					const auto setBoundsBelow = [&](const size_t i, const juce::Rectangle<int> cell)
 					{
-						cell.translate(0, y);
-						const auto c = paramComponents[i];
-						const auto& l = paramNames[i];
-						if (const auto gridCell = getGridCell(c))
-						{
-							// names are above the control (see applySliderStyle()), if they are wider than it they start at its left edge
-							const auto controlWidth = juce::jmin(gridCell->controlWidth, cell.getWidth());
-							const auto labelArea = cell.removeFromTop(KnobLabelHeight);
-							l->setBounds(labelArea.withWidth(juce::jmin(juce::jmax(paramNameWidths[i], controlWidth), labelArea.getWidth())));
-							c->setBounds(cell.withWidth(controlWidth).withHeight(gridCell->controlHeight));
-						}
-						else if (dynamic_cast<juce::Button*>(c))
-						{
-							// fixed sizes, so that buttons don't move when the editor is resized
-							l->setBounds(cell.removeFromLeft(ButtonLabelWidth));
-							c->setBounds(cell.removeFromLeft(ButtonWidth));
-						}
-						else
-						{
-							l->setBounds(cell.removeFromLeft(juce::jmax<int>(ComponentHeight * 2, getWidth() / 4)));
-							c->setBounds(cell.withWidth(cell.getWidth() - HorizontalSpacing));
-						}
-					});
+						setParameterBounds(i, cell.translated(0, y));
+					};
+					y += forEachParameterCell(getWidth(), setBoundsBelow);
+					y += forEachXYPadCell(getWidth(), [y](juce::Component& pad, const juce::Rectangle<int> cell)
+					{
+						pad.setBounds(cell.translated(0, y));
+					}, setBoundsBelow);
 
 					for (auto& c : childEditors)
 					{
@@ -441,6 +427,54 @@ namespace sjf::generic_editor
 									(expanded ? heightOfChildren() : VerticalSpacing));
 			}
 
+
+			/** Replaces this editor's XY pads, and its children's, with one for each rule whose parameters are in the group.
+			 *  `numMatches[i]` is incremented for each group which matches `rules[i]`. */
+			void setXYPads(const std::vector<GenericEditor::XYPadRule>& rules, std::vector<size_t>& numMatches)
+			{
+				jassert(numMatches.size() == rules.size());
+				for (auto& pad : xyPads)
+					removeChildComponent(pad.pad.get());
+				xyPads.clear();
+
+				// a rule's ID is a parameter's local ID, optionally after the end of its group's ID, e.g. "RMFreq"
+				const auto& groupID = parameterGroup.getID();
+				const auto matches = [&](const juce::String& componentID, const juce::String& ruleID)
+				{
+					if (!componentID.startsWith(groupID))
+						return false;
+					const auto localID = componentID.substring(groupID.length());
+					return ruleID.endsWith(localID) && groupID.endsWith(ruleID.dropLastCharacters(localID.length()));
+				};
+				const auto findSlider = [&](const juce::String& ruleID) -> std::optional<size_t>
+				{
+					for (auto i = 0ul; i < paramComponents.size(); ++i)
+						if (dynamic_cast<juce::Slider*>(paramComponents[i]) && matches(paramComponents[i]->getComponentID(), ruleID))
+							return i;
+					return std::nullopt;
+				};
+
+				for (auto r = 0ul; r < rules.size(); ++r)
+				{
+					const auto x = findSlider(rules[r].xParameterID);
+					const auto y = findSlider(rules[r].yParameterID);
+					if (!x || !y)
+						continue;
+
+					++numMatches[r];
+					auto pad = std::make_unique<sjf::gui::XYPad>(*dynamic_cast<juce::Slider*>(paramComponents[*x]),
+																 *dynamic_cast<juce::Slider*>(paramComponents[*y]));
+					pad->setTooltip("Drag to set the " + paramNames[*x]->getText().toLowerCase() + " and " +
+									paramNames[*y]->getText().toLowerCase() +
+									" together. Shift-drag for fine adjustment, double-click to reset.");
+					addChildComponent(*pad);
+					xyPads.push_back({std::move(pad), *x, *y});
+				}
+				updateParameterVisibility();
+
+				for (auto& child : childEditors)
+					child->setXYPads(rules, numMatches);
+			}
 
 			virtual void onLayoutChanged()
 			{
@@ -669,6 +703,12 @@ namespace sjf::generic_editor
 
 
 			std::vector<std::unique_ptr<juce::Slider>> sliders;
+			struct XYPadEntry
+			{
+				std::unique_ptr<sjf::gui::XYPad> pad;
+				size_t xIndex, yIndex; ///< indices of its sliders in paramComponents
+			};
+			std::vector<XYPadEntry> xyPads; // after sliders, so that the pads are destroyed first
 			std::vector<std::unique_ptr<juce::Button>> buttons;
 			std::vector<std::unique_ptr<juce::ComboBox>> comboBoxes;
 
@@ -723,12 +763,15 @@ namespace sjf::generic_editor
 					paramComponents[i]->setVisible(shouldBeVisible);
 					paramNames[i]->setVisible(shouldBeVisible);
 				}
+				for (auto& pad : xyPads)
+					pad.pad->setVisible(expanded && isXYPadAvailable(pad));
 			}
 
 			/** The height of all of this group's own parameters, including the spacing below them. */
 			[[nodiscard]] virtual int getParametersHeight(const int width) const
 			{
-				return forEachParameterCell(width, [](size_t, juce::Rectangle<int>){});
+				return forEachParameterCell(width, [](size_t, juce::Rectangle<int>){}) +
+					forEachXYPadCell(width, [](juce::Component&, juce::Rectangle<int>){}, [](size_t, juce::Rectangle<int>){});
 			}
 
 		private:
@@ -767,6 +810,32 @@ namespace sjf::generic_editor
 				return juce::jlimit(NumberBoxMinWidth, NumberBoxMaxWidth, width);
 			}
 
+			/** Lays out a parameter's control and its name in a cell from forEachParameterCell() or forEachXYPadCell(). */
+			void setParameterBounds(const size_t i, juce::Rectangle<int> cell)
+			{
+				const auto c = paramComponents[i];
+				const auto& l = paramNames[i];
+				if (const auto gridCell = getGridCell(c))
+				{
+					// names are above the control (see applySliderStyle()), if they are wider than it they start at its left edge
+					const auto controlWidth = juce::jmin(gridCell->controlWidth, cell.getWidth());
+					const auto labelArea = cell.removeFromTop(KnobLabelHeight);
+					l->setBounds(labelArea.withWidth(juce::jmin(juce::jmax(paramNameWidths[i], controlWidth), labelArea.getWidth())));
+					c->setBounds(cell.withWidth(controlWidth).withHeight(gridCell->controlHeight));
+				}
+				else if (dynamic_cast<juce::Button*>(c))
+				{
+					// fixed sizes, so that buttons don't move when the editor is resized
+					l->setBounds(cell.removeFromLeft(ButtonLabelWidth));
+					c->setBounds(cell.removeFromLeft(ButtonWidth));
+				}
+				else
+				{
+					l->setBounds(cell.removeFromLeft(juce::jmax<int>(ComponentHeight * 2, getWidth() / 4)));
+					c->setBounds(cell.withWidth(cell.getWidth() - HorizontalSpacing));
+				}
+			}
+
 			/** The size of a control which is laid out in a grid, with its name above it. */
 			struct GridCell
 			{
@@ -796,13 +865,83 @@ namespace sjf::generic_editor
 				return std::nullopt;
 			}
 
+			[[nodiscard]] bool isXYPadAvailable(const XYPadEntry& pad) const
+			{
+				return isParameterAvailable(pad.xIndex) && isParameterAvailable(pad.yIndex);
+			}
+
+			/** True if the parameter is laid out below an XY pad, rather than with the other parameters. */
+			[[nodiscard]] bool isInXYPad(const size_t index) const
+			{
+				return std::ranges::any_of(xyPads, [&](const XYPadEntry& pad)
+				{
+					return (pad.xIndex == index || pad.yIndex == index) && isXYPadAvailable(pad);
+				});
+			}
+
+			/**
+			 * Calls `padCallback(pad, cell)` for each available XY pad, and `parameterCallback(index, cell)` for its sliders,
+			 * with cells relative to the top of the pads, and returns the height of the pads, including the spacing below them.
+			 * The pads come after the other parameters, each with its sliders (x then y) below it. Knobs and number boxes are
+			 * side by side, with the pad as wide as both of them, and linear sliders get a full row each.
+			 */
+			template <typename PadCallback, typename ParameterCallback>
+			int forEachXYPadCell(const int width, PadCallback&& padCallback, ParameterCallback&& parameterCallback) const
+			{
+				const auto rowWidth = width - HorizontalSpacing * 2;
+				const auto gridRowWidth = rowWidth - LabelInset; // lines up with the grid in forEachParameterCell()
+				const auto left = HorizontalSpacing + LabelInset;
+				auto y = 0;
+				for (const auto& pad : xyPads)
+				{
+					if (!isXYPadAvailable(pad))
+						continue;
+
+					const auto gridCell = getGridCell(paramComponents[pad.xIndex]);
+					const auto twoColumnsWidth = gridCell ? 2 * gridCell->columnWidth - KnobColumnSpacing : 0;
+					const auto sideBySide = gridCell && twoColumnsWidth <= gridRowWidth;
+					const auto padSize = juce::jmax(0, juce::jmin(gridCell ? twoColumnsWidth : LinearXYPadSize, gridRowWidth));
+
+					padCallback(*pad.pad, juce::Rectangle<int>{left, y, padSize, padSize});
+					y += padSize + VerticalSpacing;
+
+					if (!gridCell)
+					{
+						for (const auto index : {pad.xIndex, pad.yIndex})
+						{
+							parameterCallback(index, juce::Rectangle<int>{HorizontalSpacing, y, rowWidth, ComponentHeight});
+							y += ComponentHeight + VerticalSpacing;
+						}
+						continue;
+					}
+
+					const auto cellWidth = juce::jmin(gridCell->columnWidth - KnobColumnSpacing, gridRowWidth);
+					const auto cellHeight = KnobLabelHeight + gridCell->controlHeight;
+					if (sideBySide)
+					{
+						parameterCallback(pad.xIndex, juce::Rectangle<int>{left, y, cellWidth, cellHeight});
+						parameterCallback(pad.yIndex, juce::Rectangle<int>{left + gridCell->columnWidth, y, cellWidth, cellHeight});
+						y += cellHeight + VerticalSpacing;
+					}
+					else
+					{
+						for (const auto index : {pad.xIndex, pad.yIndex})
+						{
+							parameterCallback(index, juce::Rectangle<int>{left, y, cellWidth, cellHeight});
+							y += cellHeight + VerticalSpacing;
+						}
+					}
+				}
+				return y;
+			}
+
 			/**
 			 * Calls `callback(index, cell)` with the area for each parameter (its label and its control), relative to
 			 * the top of the parameter area, and returns the total height.
 			 * BypassWrapper buttons come first and share a row, as long as there is enough space.
 			 * Consecutive knobs (or number boxes) share rows, everything else gets a full row, so parameters always stay in order.
 			 * They line up with the text of the other labels and fill each row from the left, but if they need more than one row then the final row is centred.
-			 * Parameters which aren't available are skipped and don't take up any space.
+			 * Parameters which aren't available are skipped and don't take up any space, as are those below an XY pad.
 			 */
 			template <typename Callback>
 			int forEachParameterCell(const int width, Callback&& callback) const
@@ -815,7 +954,7 @@ namespace sjf::generic_editor
 				size_t numButtons = 0; // BypassWrapper buttons
 				for (auto index = 0ul; index < paramComponents.size(); ++index)
 				{
-					if (!isParameterAvailable(index))
+					if (!isParameterAvailable(index) || isInXYPad(index))
 						continue;
 					available.push_back(index);
 					if (index < numBypassWrapperButtons)
@@ -2789,6 +2928,19 @@ namespace sjf::generic_editor
 			autoEditor->setStyles(sliderStyle, selectorStyle);
 			autoEditor->onLayoutChanged();
 		}
+	}
+
+	void GenericEditor::setXYPads(const std::vector<XYPadRule>& rules)
+	{
+		const auto autoEditor = dynamic_cast<AutoEditor*>(mainEditor.get());
+		jassert(autoEditor != nullptr);
+		if (!autoEditor)
+			return;
+
+		std::vector<size_t> numMatches(rules.size(), 0);
+		autoEditor->setXYPads(rules, numMatches);
+		jassert(std::ranges::none_of(numMatches, [](const size_t n){ return n == 0; })); // check the rules' IDs
+		autoEditor->onLayoutChanged();
 	}
 
 	void GenericEditor::setGroupSliderStyle(helpers::ParameterFactory::GroupMetadata& group, const SliderStyle style)

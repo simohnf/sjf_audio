@@ -39,6 +39,11 @@ namespace sjf::generic_editor
 	 *
 	 * Parameters with a condition (see `helpers::conditional_parameters`) are hidden while they aren't in use.
 	 *
+	 * Pairs of float/int parameters can also be shown with an XY pad (see `sjf::gui::XYPad`), as well as their sliders:
+	 * call `setXYPads()` with the IDs of the pairs, relative to their group, e.g. {"Cutoff", "Q"}. Every group with
+	 * both parameters gets a pad, so the processors don't need to know about it. To pick out particular groups, start
+	 * the IDs with the end of the groups' IDs, e.g. {"RMFreq", "RMPhaseOffset"}.
+	 *
 	 * Selector groups show a combo box by default. Their style works in the same way as the slider style: pass
 	 * `SelectorStyle::tabs` to the constructor or call `setSelectorStyle()` to show tabs instead, and override it for a
 	 * group (and its subgroups) by calling `setGroupSelectorStyle()` on its metadata before the editor is created.
@@ -98,6 +103,18 @@ namespace sjf::generic_editor
 
 			/** Overrides the editor's selector style for a group and its subgroups. Call this before creating the editor. */
 			static void setGroupSelectorStyle(helpers::ParameterFactory::GroupMetadata& group, SelectorStyle style);
+
+			/** The IDs of two parameters to show with an XY pad. Each is the parameter's local ID (its ID without its group's ID,
+			 *  e.g. "Cutoff"), matching it in every group, or the end of the group's ID followed by the local ID (e.g. "RMFreq"),
+			 *  matching it only in groups whose IDs end that way. */
+			struct XYPadRule
+			{
+				juce::String xParameterID, yParameterID;
+			};
+
+			/** Adds an XY pad, below the group's other parameters, to each group which has the parameters of a rule.
+			 *  This replaces the pads from any earlier call. In debug builds, a rule which doesn't match any group asserts. */
+			void setXYPads(const std::vector<XYPadRule>& rules);
 
 			/** Gives the group its own page. Without a name the page is named after the group.
 			 *  The page's group and its tab are drawn in `colour`, or by default a tint of the look and feel's fill colour,

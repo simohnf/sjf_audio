@@ -462,6 +462,12 @@ struct ParameterHelpers
 		return [](const float x){return juce::Decibels::decibelsToGain(x);};
 	}
 
+	/** Cents to semitones. */
+	static auto getCentsMapping()
+	{
+		return [](const float x){ return x * 0.01f; };
+	}
+
 	static auto getDegreeMapping()
 	{
 		return [](const float x){ return functions::waveforms::wrapPhase( 1.0f + x/360.0f);};
@@ -913,6 +919,19 @@ protected:
 										)
 	{
 		return createTrackedParameter(factory, tracker, parameterID, parameterName, ParameterHelpers::createNormalisableRange(minHz, maxHz, centreHz), defaultHz, mapping, att);
+	}
+
+	/** By default the tracked value is in semitones, see ParameterHelpers::getCentsMapping(). */
+	juce::RangedAudioParameter* createTrackedCentsParameter( ParameterFactory& factory,
+										FloatState& tracker,
+										const juce::ParameterID& parameterID,
+										const juce::String& parameterName,
+										const float minCents, const float maxCents, const float centreCents, const float defaultCents,
+										const FloatMapping& mapping = ParameterHelpers::getCentsMapping(),
+										const juce::AudioParameterFloatAttributes& att = juce::AudioParameterFloatAttributes{}.withLabel("cents")
+										)
+	{
+		return createTrackedParameter(factory, tracker, parameterID, parameterName, ParameterHelpers::createNormalisableRange(minCents, maxCents, centreCents), defaultCents, mapping, att);
 	}
 
 	juce::RangedAudioParameter* createTrackedRatioParameter( ParameterFactory& factory,

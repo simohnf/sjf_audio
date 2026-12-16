@@ -32,8 +32,8 @@ namespace sjf::generic_editor
 	 * and delegates detailed parameter control generation, sub-group layout, and dynamic viewport
 	 * sizing to internal view containers (`AutoEditor`).
 	 *
-	 * Float and int parameters are shown as linear sliders by default. To use rotary knobs instead, pass
-	 * `SliderStyle::rotary` to the constructor, or call `setSliderStyle()` at any time. Individual groups can override
+	 * Float and int parameters are shown as linear sliders by default. To use rotary knobs or number boxes instead, pass
+	 * `SliderStyle::rotary` or `SliderStyle::numberBox` to the constructor, or call `setSliderStyle()` at any time. Individual groups can override
 	 * the editor's style by calling `setGroupSliderStyle()` on their metadata before the editor is created. An override
 	 * also applies to all nested subgroups, unless they have their own.
 	 *
@@ -59,7 +59,10 @@ namespace sjf::generic_editor
 			enum class SliderStyle
 			{
 				linear,		///< one horizontal slider per row
-				rotary		///< rotary knobs, arranged in a grid
+				rotary,		///< rotary knobs, arranged in a grid
+				numberBox	///< compact number boxes, arranged in a grid. Drag vertically to change the value: the full
+							///< range always takes the same drag distance, whatever the size of the box. Click to type a value.
+				// add new styles at the end: group overrides store the style as an int
 			};
 
 			/** How selector groups let the user choose which subgroup is shown. */
@@ -82,7 +85,7 @@ namespace sjf::generic_editor
 
 			void paint(juce::Graphics& g) override;
 
-			/** Switches between linear sliders and rotary knobs, except in groups which override the style. */
+			/** Switches between linear sliders, rotary knobs and number boxes, except in groups which override the style. */
 			void setSliderStyle(SliderStyle newStyle);
 			[[nodiscard]] SliderStyle getSliderStyle() const noexcept { return sliderStyle; }
 

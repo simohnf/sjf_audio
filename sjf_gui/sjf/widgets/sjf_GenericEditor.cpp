@@ -15,6 +15,10 @@ namespace sjf::generic_editor
 		const juce::Identifier pageProperty{"page"}; // the page's name, which may be empty
 		const juce::Identifier pageColourProperty{"pageColour"}; // only when it isn't the default
 
+		// in component properties: on an AutoEditor, the width its group's number boxes need; on the GenericEditor, the
+		// widest of its AutoEditors', so that all number boxes are the same width. See AutoEditor::parentHierarchyChanged()
+		const juce::Identifier numberBoxWidthProperty{"numberBoxWidth"};
+
 		[[nodiscard]] bool isPage(const helpers::ParameterFactory::GroupMetadata& metadata)
 		{
 			return metadata.properties.contains(pageProperty);
@@ -122,6 +126,93 @@ namespace sjf::generic_editor
 			return names;
 		}
 
+		/**
+		 * The slider used for float and int parameters, which can be shown in any GenericEditor::SliderStyle.
+		 *
+		 * A number box is a LinearBarVertical slider, whose text box covers it. JUCE's text box opens its editor as
+		 * soon as it is clicked, so the second click of a double click (reset to default) would go to the editor.
+		 * Instead the text box's own editing is turned off, and a click only opens the editor once the double click
+		 * time has passed without a second click. Drags, and clicks with a modifier (e.g. alt click, which also resets),
+		 * never open it.
+		 */
+		class ParameterSlider : public juce::Slider, private juce::Timer
+		{
+		public:
+			static constexpr auto NumberBoxDragDistance = 300; // pixels of vertical drag for the full range
+
+			using juce::Slider::Slider;
+
+			void setStyle(const GenericEditor::SliderStyle style)
+			{
+				numberBox = style == GenericEditor::SliderStyle::numberBox;
+				stopTimer();
+
+				switch (style)
+				{
+					case GenericEditor::SliderStyle::linear:
+						setSliderStyle(LinearHorizontal);
+						setTextBoxStyle(TextBoxRight, false, getTextBoxWidth(), getTextBoxHeight());
+						break;
+					case GenericEditor::SliderStyle::rotary:
+						setSliderStyle(RotaryHorizontalVerticalDrag);
+						setTextBoxStyle(TextBoxBelow, false, getTextBoxWidth(), getTextBoxHeight());
+						break;
+					case GenericEditor::SliderStyle::numberBox:
+						setSliderStyle(LinearBarVertical); // the text box covers the whole bar
+						setTextBoxStyle(TextBoxBelow, false, getTextBoxWidth(), getTextBoxHeight());
+						break;
+				}
+
+				// number boxes drag relative to where they were clicked, over a fixed distance rather than the height
+				// of the box, so that a small box can still reach the whole range
+				setSliderSnapsToMousePosition(numberBox ? false : defaultSnapsToMousePosition);
+				setMouseDragSensitivity(numberBox ? NumberBoxDragDistance : defaultMouseDragSensitivity);
+				setTextBoxIsEditable(!numberBox); // number boxes open the editor themselves, see timerCallback()
+			}
+
+			// these also receive the text box's mouse events, which JUCE forwards for bar styles
+			void mouseDown(const juce::MouseEvent& e) override
+			{
+				stopTimer(); // a second click, or the start of a drag
+				juce::Slider::mouseDown(e);
+			}
+
+			void mouseUp(const juce::MouseEvent& e) override
+			{
+				juce::Slider::mouseUp(e);
+				if (numberBox && isEnabled() && e.getNumberOfClicks() == 1 && !e.mouseWasDraggedSinceMouseDown()
+					&& e.mods.withoutMouseButtons() == juce::ModifierKeys{} && !e.mods.isPopupMenu())
+					startTimer(juce::MouseEvent::getDoubleClickTimeout());
+			}
+
+			void mouseDoubleClick(const juce::MouseEvent& e) override
+			{
+				stopTimer();
+				juce::Slider::mouseDoubleClick(e); // resets to the default value
+			}
+
+		private:
+			void timerCallback() override
+			{
+				stopTimer();
+				if (!isEnabled())
+					return;
+				// showTextBox() asserts while the text box isn't editable, so open the text box's editor directly
+				for (const auto child : getChildren())
+				{
+					if (const auto textBox = dynamic_cast<juce::Label*>(child))
+					{
+						textBox->showEditor();
+						return;
+					}
+				}
+			}
+
+			bool numberBox{false};
+			const bool defaultSnapsToMousePosition{getSliderSnapsToMousePosition()};
+			const int defaultMouseDragSensitivity{getMouseDragSensitivity()};
+		};
+
 		class AutoEditor : public juce::Component
 		{
 		public:
@@ -137,6 +228,10 @@ namespace sjf::generic_editor
 			static constexpr auto KnobWidth = 80; // the width of the text box
 			static constexpr auto KnobHeight = 79; // including text box
 			static constexpr auto KnobLabelHeight = 20;
+			// number boxes are as wide as a group's widest name or value, within these limits, see applySliderStyle()
+			static constexpr auto NumberBoxMinWidth = 80;
+			static constexpr auto NumberBoxMaxWidth = 150; // longer names are cut short
+			static constexpr auto NumberBoxTextPadding = 12; // the text box's border on both sides, and its outline
 
 			AutoEditor(juce::AudioProcessorValueTreeState& apvts_, const juce::AudioProcessorParameterGroup& group_,
 					   const helpers::ParameterFactory::GroupMetadata& metadata_, UndoManager* undoManager_)
@@ -146,6 +241,7 @@ namespace sjf::generic_editor
 				presetLabel.setText("Preset", juce::dontSendNotification);
 
 				buildUIFromGroup();
+				getProperties().set(numberBoxWidthProperty, measureNumberBoxWidth());
 				collapseButton.setComponentID(group_.getID()+"CollapseButton");
 
 				collapseButton.onStateChange = [this](){
@@ -248,12 +344,13 @@ namespace sjf::generic_editor
 						cell.translate(0, y);
 						const auto c = paramComponents[i];
 						const auto& l = paramNames[i];
-						if (isKnob(c))
+						if (const auto gridCell = getGridCell(c))
 						{
-							// names are centred above the knob, unless they are wider than it, then they start at its left edge
+							// names are above the control (see applySliderStyle()), if they are wider than it they start at its left edge
+							const auto controlWidth = juce::jmin(gridCell->controlWidth, cell.getWidth());
 							const auto labelArea = cell.removeFromTop(KnobLabelHeight);
-							l->setBounds(labelArea.withWidth(juce::jmin(juce::jmax(paramNameWidths[i], KnobWidth), labelArea.getWidth())));
-							c->setBounds(cell.withWidth(juce::jmin(KnobWidth, cell.getWidth())));
+							l->setBounds(labelArea.withWidth(juce::jmin(juce::jmax(paramNameWidths[i], controlWidth), labelArea.getWidth())));
+							c->setBounds(cell.withWidth(controlWidth).withHeight(gridCell->controlHeight));
 						}
 						else if (dynamic_cast<juce::Button*>(c))
 						{
@@ -454,6 +551,21 @@ namespace sjf::generic_editor
 
 			virtual void buildChildEditors();
 
+			/** Shares this group's number box width with the rest of the GenericEditor, when it joins its tree (also
+			 *  called when a parent joins it). Child editors are created before they are added to their parent, so
+			 *  this can't be done in the constructor. An editor added after the layout, which needs wider number
+			 *  boxes, only widens the ones laid out after it, but nothing adds editors later. */
+			void parentHierarchyChanged() override
+			{
+				if (const auto editor = findParentComponentOfClass<GenericEditor>())
+				{
+					const auto width = static_cast<int>(getProperties()[numberBoxWidthProperty]);
+					auto& editorProperties = editor->getProperties();
+					if (width > static_cast<int>(editorProperties.getWithDefault(numberBoxWidthProperty, 0)))
+						editorProperties.set(numberBoxWidthProperty, width);
+				}
+			}
+
 			/** Sets the styles for this editor and all of its children, except where a group's metadata overrides them.
 			 *  Call onLayoutChanged() on the top level editor afterwards. */
 			void setStyles(const GenericEditor::SliderStyle inheritedSliderStyle,
@@ -470,24 +582,26 @@ namespace sjf::generic_editor
 
 			void applySliderStyle(const GenericEditor::SliderStyle style)
 			{
-				const auto rotary = style == GenericEditor::SliderStyle::rotary;
+				appliedSliderStyle = style;
+				const auto gridded = style != GenericEditor::SliderStyle::linear; // names above the control
+				// knob names are centred above the knob, number box names start at the box's left edge
+				const auto gridJustification = style == GenericEditor::SliderStyle::numberBox
+					? juce::Justification::bottomLeft : juce::Justification::centredBottom;
 				const juce::Label defaultLabel;
 
 				for (auto i = 0ul; i < paramComponents.size(); ++i)
 				{
-					const auto slider = dynamic_cast<juce::Slider*>(paramComponents[i]);
+					const auto slider = dynamic_cast<ParameterSlider*>(paramComponents[i]);
 					if (!slider)
 						continue;
 
-					slider->setSliderStyle(rotary ? juce::Slider::RotaryHorizontalVerticalDrag : juce::Slider::LinearHorizontal);
-					slider->setTextBoxStyle(rotary ? juce::Slider::TextBoxBelow : juce::Slider::TextBoxRight, false,
-											slider->getTextBoxWidth(), slider->getTextBoxHeight());
+					slider->setStyle(style);
 
 					auto& name = *paramNames[i];
-					name.setJustificationType(rotary ? juce::Justification::centredBottom : defaultLabel.getJustificationType());
-					name.setBorderSize(rotary ? juce::BorderSize<int>{1, 0, 1, 0} : defaultLabel.getBorderSize());
+					name.setJustificationType(gridded ? gridJustification : defaultLabel.getJustificationType());
+					name.setBorderSize(gridded ? juce::BorderSize<int>{1, 0, 1, 0} : defaultLabel.getBorderSize());
 					// cut long names short, rather than squashing the text
-					name.setMinimumHorizontalScale(rotary ? 1.0f : defaultLabel.getMinimumHorizontalScale());
+					name.setMinimumHorizontalScale(gridded ? 1.0f : defaultLabel.getMinimumHorizontalScale());
 				}
 			}
 
@@ -618,29 +732,84 @@ namespace sjf::generic_editor
 			}
 
 		private:
-			[[nodiscard]] static bool isKnob(const juce::Component* component)
+			/** The style last passed to applySliderStyle(), shared by all of this group's sliders. */
+			GenericEditor::SliderStyle appliedSliderStyle{GenericEditor::SliderStyle::linear};
+			/**
+			 * The width this group's sliders need as number boxes: wide enough for each name and value (usually widest
+			 * at the ends of the range). Every slider counts, whatever its current style, and hidden ones too, so that
+			 * the width doesn't change when the style changes or a parameter is shown.
+			 */
+			[[nodiscard]] int measureNumberBoxWidth()
 			{
-				const auto slider = dynamic_cast<const juce::Slider*>(component);
-				return slider && slider->isRotary();
+				auto width = NumberBoxMinWidth;
+				for (auto i = 0ul; i < paramComponents.size(); ++i)
+				{
+					const auto slider = dynamic_cast<juce::Slider*>(paramComponents[i]);
+					if (!slider)
+						continue;
+					const auto& font = paramNames[i]->getFont();
+					const auto valueWidth = [&](const double value){
+						return juce::GlyphArrangement::getStringWidthInt(font, slider->getTextFromValue(value)) + NumberBoxTextPadding;
+					};
+					width = juce::jmax(width, paramNameWidths[i], valueWidth(slider->getMinimum()), valueWidth(slider->getMaximum()));
+				}
+				return width;
+			}
+
+			/** The same for every number box in the GenericEditor (or only this group's, outside of one). */
+			[[nodiscard]] int getNumberBoxWidth() const
+			{
+				// the GenericEditor's width already includes this group's, see parentHierarchyChanged()
+				const juce::Component* source = findParentComponentOfClass<GenericEditor>();
+				if (source == nullptr)
+					source = this;
+				const auto width = static_cast<int>(source->getProperties().getWithDefault(numberBoxWidthProperty, NumberBoxMinWidth));
+				return juce::jlimit(NumberBoxMinWidth, NumberBoxMaxWidth, width);
+			}
+
+			/** The size of a control which is laid out in a grid, with its name above it. */
+			struct GridCell
+			{
+				int columnWidth;	///< includes KnobColumnSpacing
+				int controlWidth;
+				int controlHeight;
+			};
+
+			/** Knobs and number boxes are laid out in a grid, everything else gets a full row. */
+			[[nodiscard]] std::optional<GridCell> getGridCell(const juce::Component* component) const
+			{
+				if (!dynamic_cast<const juce::Slider*>(component))
+					return std::nullopt;
+
+				switch (appliedSliderStyle)
+				{
+					case GenericEditor::SliderStyle::rotary:
+						return GridCell{KnobColumnWidth, KnobWidth, KnobHeight};
+					case GenericEditor::SliderStyle::numberBox:
+					{
+						const auto width = getNumberBoxWidth();
+						return GridCell{width + KnobColumnSpacing, width, ComponentHeight};
+					}
+					case GenericEditor::SliderStyle::linear:
+						break;
+				}
+				return std::nullopt;
 			}
 
 			/**
 			 * Calls `callback(index, cell)` with the area for each parameter (its label and its control), relative to
 			 * the top of the parameter area, and returns the total height.
 			 * BypassWrapper buttons come first and share a row, as long as there is enough space.
-			 * Consecutive knobs share rows, everything else gets a full row, so parameters always stay in order.
-			 * Knobs line up with the text of the other labels and fill each row from the left, but if they need more than one row then the final row is centred.
+			 * Consecutive knobs (or number boxes) share rows, everything else gets a full row, so parameters always stay in order.
+			 * They line up with the text of the other labels and fill each row from the left, but if they need more than one row then the final row is centred.
 			 * Parameters which aren't available are skipped and don't take up any space.
 			 */
 			template <typename Callback>
 			int forEachParameterCell(const int width, Callback&& callback) const
 			{
 				const auto rowWidth = width - HorizontalSpacing * 2;
-				// knob columns have a fixed width, so that knobs only move when the number of columns changes
-				const auto knobRowWidth = rowWidth - LabelInset;
-				const auto maxColumns = juce::jmax(1, (knobRowWidth + KnobColumnSpacing) / KnobColumnWidth);
-				const auto knobCellWidth = juce::jmin(KnobColumnWidth - KnobColumnSpacing, knobRowWidth);
-				constexpr auto knobCellHeight = KnobLabelHeight + KnobHeight;
+				// grid columns have a fixed width, so that knobs only move when the number of columns changes
+				const auto gridRowWidth = rowWidth - LabelInset;
 
 				std::vector<size_t> available; // indices of the parameters to lay out
 				size_t numButtons = 0; // BypassWrapper buttons
@@ -670,7 +839,8 @@ namespace sjf::generic_editor
 
 				while (i < available.size())
 				{
-					if (!isKnob(paramComponents[available[i]]))
+					const auto gridCell = getGridCell(paramComponents[available[i]]);
+					if (!gridCell)
 					{
 						callback(available[i], juce::Rectangle<int>{HorizontalSpacing, y, rowWidth, ComponentHeight});
 						y += ComponentHeight + VerticalSpacing;
@@ -678,20 +848,26 @@ namespace sjf::generic_editor
 						continue;
 					}
 
-					auto numKnobs = 0;
-					for (auto j = i; j < available.size() && isKnob(paramComponents[available[j]]); ++j)
-						++numKnobs;
+					// all of a group's sliders share a style, so consecutive grid cells are the same size
+					auto numInGrid = 0;
+					for (auto j = i; j < available.size() && getGridCell(paramComponents[available[j]]); ++j)
+						++numInGrid;
 
-					const auto numRows = (numKnobs + maxColumns - 1) / maxColumns;
+					const auto columnWidth = gridCell->columnWidth;
+					const auto maxColumns = juce::jmax(1, (gridRowWidth + KnobColumnSpacing) / columnWidth);
+					const auto cellWidth = juce::jmin(columnWidth - KnobColumnSpacing, gridRowWidth);
+					const auto cellHeight = KnobLabelHeight + gridCell->controlHeight;
+
+					const auto numRows = (numInGrid + maxColumns - 1) / maxColumns;
 					for (auto row = 0; row < numRows; ++row)
 					{
-						const auto numInRow = juce::jmin(maxColumns, numKnobs - row * maxColumns);
+						const auto numInRow = juce::jmin(maxColumns, numInGrid - row * maxColumns);
 						const auto shouldCentre = numRows > 1 && row == numRows - 1;
-						auto x = HorizontalSpacing + LabelInset + (shouldCentre ? (maxColumns - numInRow) * KnobColumnWidth / 2 : 0);
-						for (auto column = 0; column < numInRow; ++column, ++i, x += KnobColumnWidth)
-							callback(available[i], juce::Rectangle<int>{x, y, knobCellWidth, knobCellHeight});
+						auto x = HorizontalSpacing + LabelInset + (shouldCentre ? (maxColumns - numInRow) * columnWidth / 2 : 0);
+						for (auto column = 0; column < numInRow; ++column, ++i, x += columnWidth)
+							callback(available[i], juce::Rectangle<int>{x, y, cellWidth, cellHeight});
 
-						y += knobCellHeight + VerticalSpacing;
+						y += cellHeight + VerticalSpacing;
 					}
 				}
 				return y;
@@ -805,7 +981,7 @@ namespace sjf::generic_editor
 					auto addSlider = [&](juce::AudioProcessorParameter* param){
 						jassert(dynamic_cast<juce::AudioParameterInt*>(param) ||
 						dynamic_cast<juce::AudioParameterFloat*>(param));
-						sliders.push_back(std::make_unique<Slider>(paramName(param)));
+						sliders.push_back(std::make_unique<ParameterSlider>(paramName(param)));
 						const auto& s = sliders.back();
 						sliderAttachments.push_back(std::make_unique<SliderAttachment>(apvts, paramId(param), *s));
 						s->setTextValueSuffix(" " + dynamic_cast<juce::RangedAudioParameter*>(param)->getLabel());

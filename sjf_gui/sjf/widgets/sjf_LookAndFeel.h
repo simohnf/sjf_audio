@@ -259,6 +259,23 @@ private:
 				slider.setColour(juce::Slider::backgroundColourId, parent->findColour (juce::Slider::backgroundColourId));
 			}
 		}
+
+		if (style == Slider::LinearBarVertical)
+		{
+			// a number box, drawn like a combo box (see drawComboBox()), its text box shows the value
+			const auto modulated = static_cast<bool>(slider.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false));
+			const auto background = modulated
+				? getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill).contrasting(0.5f)
+				: slider.findColour(juce::ComboBox::backgroundColourId);
+			const auto bounds = slider.getLocalBounds().toFloat();
+			constexpr auto cornerSize = 3.0f;
+			g.setColour(background);
+			g.fillRoundedRectangle(bounds, cornerSize);
+			g.setColour(slider.findColour(juce::ComboBox::outlineColourId));
+			g.drawRoundedRectangle(bounds.reduced(0.5f), cornerSize, 1.0f);
+			return;
+		}
+
 		LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
 	}
 
@@ -304,6 +321,23 @@ private:
 
 		g.setColour(slider.findColour(juce::Slider::thumbColourId));
 		g.fillEllipse(juce::Rectangle<float>{thumbWidth, thumbWidth}.withCentre(centre.getPointOnCircumference(arcRadius, angle)));
+	}
+
+	Label* createSliderTextBox (Slider& slider) override
+	{
+		auto l = LookAndFeel_V4::createSliderTextBox(slider);
+		if (slider.getSliderStyle() == Slider::LinearBarVertical)
+		{
+			// a number box, drawn like a combo box: the background is drawn by drawLinearSlider()
+			const auto text = slider.findColour(ComboBox::textColourId);
+			const auto outline = slider.findColour(ComboBox::outlineColourId);
+			l->setColour(Label::textColourId, text);
+			l->setColour(TextEditor::textColourId, text);
+			l->setColour(TextEditor::backgroundColourId, slider.findColour(ComboBox::backgroundColourId));
+			l->setColour(TextEditor::outlineColourId, outline);
+			l->setColour(TextEditor::focusedOutlineColourId, outline);
+		}
+		return l;
 	}
 
 	void drawComboBox (Graphics& g, int width, int height, bool isButtonDown,

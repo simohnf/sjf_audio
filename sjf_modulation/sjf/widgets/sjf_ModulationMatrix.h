@@ -455,7 +455,11 @@ public:
 
 	Component* refreshComponentForCell (int rowNumber, int columnId, bool /*isRowSelected*/, Component* existingComponentToUpdate) override
 	{
-		delete existingComponentToUpdate;
+		if (existingComponentToUpdate)
+		{
+			existingComponentToUpdate->giveAwayKeyboardFocus();
+			delete existingComponentToUpdate;
+		}
 
 		if (!apvts.state.isValid() || !apvts.state.getChildWithName(id).isValid())
 		{

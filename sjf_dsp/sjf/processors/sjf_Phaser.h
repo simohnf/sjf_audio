@@ -32,11 +32,11 @@ public:
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName, true, false);
         	createTrackedFrequencyParameter(*factory, centreF, "CentreF", "Centre Frequency", 20.0f, 20000.0f, 2000.0f, 2000.0f, [&](const float x){ return x; });
-        	createTrackedPercentParameter(*factory, feedback, "FB", "Feedback", -100.0f, 100.0f, 0.0f, 0.0f, [](const float x){ return sjf::helpers::Waveshapers::Clippers::tanh(x*0.01f); });
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, feedback, "FB", "Feedback", -100.0f, 100.0f, 0.0f, 0.0f, [](const float x){ return sjf::helpers::Waveshapers::Clippers::tanh(x*0.01f); }), "How much of the output is fed back. Negative values invert the feedback.");
 
         	static_assert(MaxOrder >= 1);
         	if (MaxOrder > 1)
-				createTrackedParameter(*factory, order, "Order", "Order", 1, MaxOrder, juce::jmin(size_t{6}, MaxOrder), [](const int x){ return x * 2;});
+				sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, order, "Order", "Order", 1, MaxOrder, juce::jmin(size_t{6}, MaxOrder), [](const int x){ return x * 2;}), "The number of all-pass stages, in pairs.");
             return factory;
         }
     } parameters;

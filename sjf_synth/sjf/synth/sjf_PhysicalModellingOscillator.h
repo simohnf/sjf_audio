@@ -192,13 +192,13 @@ public:
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-        	createTrackedParameter(*factory, invertFb, "Invert", "Invert", false);
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, invertFb, "Invert", "Invert", false), "Inverts the feedback, so the tone has only odd harmonics.");
 
         	auto dampingMapping = [](float x){
         		x *= 0.01f;
         		return 0.95f*(1.0f - x);
         	};
-        	createTrackedPercentParameter(*factory, damping, "Damping", "Damping", 0.0f, 100.0f, 50.0f, 20.0f, dampingMapping);
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, damping, "Damping", "Damping", 0.0f, 100.0f, 50.0f, 20.0f, dampingMapping), "How quickly the high frequencies die away.");
 
         	if constexpr (NumStiffnessFilters > 0)
         	{
@@ -207,7 +207,7 @@ public:
         			x *= 0.9f;
         			return -x;
         		};
-        		createTrackedPercentParameter(*factory, stiffness, "Stiffness",  "Stiffness", 0.0f, 100.0f, 50.0f, 0.0f, stiffnessMapping);
+        		sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, stiffness, "Stiffness",  "Stiffness", 0.0f, 100.0f, 50.0f, 0.0f, stiffnessMapping), "How inharmonic the tone is.");
         	}
 
 

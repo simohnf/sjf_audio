@@ -212,12 +212,12 @@ public:
                     };
                 	if constexpr (hasTempoSync)
                 	{
-                		createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset", "Offset", -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping);
+                		sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset", "Offset", -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping), "Lengthen or shorten this channel's delay time.");
                 	}
                 	else
                 	{
                 		const auto& str = delayTimeStrings[channel];
-                		createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset"+str.substring(0, 1), "Offset "+str, -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping);
+                		sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(factoryToUse, offsets[channel], "Offset"+str.substring(0, 1), "Offset "+str, -33.0f, 33.0f, 0.0f, 0.0f, offsetMapping), "Lengthen or shorten this channel's delay time.");
                 	}
                 };
 
@@ -261,7 +261,7 @@ public:
                     if constexpr (hasDetune)
                     {
                         auto& detune = detunes[i];
-                        createTrackedCentsParameter(*factory, detune, "Detune" + str.substring(0, 1), "Detune " + str, -100.0f, 100.0f, 0.0f, 0.0f);
+                        sjf::helpers::ParameterFactory::setTooltip(createTrackedCentsParameter(*factory, detune, "Detune" + str.substring(0, 1), "Detune " + str, -100.0f, 100.0f, 0.0f, 0.0f), "Pitch-shifts this channel's repeats, in cents.");
                     }
                 }
             }
@@ -270,7 +270,7 @@ public:
             if constexpr (hasLink)
             {
                 if constexpr (NUM_CHANNELS > 1)
-                    createTrackedParameter(*factory, link, "Link", "Link", false);
+                    sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, link, "Link", "Link", false), "Use the left channel's time for both channels.");
                 else
                     link.currentValue = true;
             }
@@ -279,7 +279,7 @@ public:
             if constexpr (hasPingPong)
             {
                 if constexpr (NUM_CHANNELS > 1)
-                    createTrackedParameter(*factory, pingPong, "PingPong", "Ping Pong", false);
+                    sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, pingPong, "PingPong", "Ping Pong", false), "Bounce the repeats between left and right.");
                 else
                     pingPong.currentValue = false;
             }

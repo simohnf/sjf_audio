@@ -34,9 +34,9 @@ public:
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-        	createTrackedParameter(*factory, bits, "Bits", "Bits", 1, 16, 16, [](const int x){
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, bits, "Bits", "Bits", 1, 16, 16, [](const int x){
         		return static_cast<int>(std::pow(2, x - 1));
-        	});
+        	}), "The bit depth. Fewer bits add more quantisation noise.");
             return factory;
         }
     } parameters;
@@ -122,25 +122,25 @@ public:
             			return 1.0f;
             		return x / sr;
             	};
-            	createTrackedFrequencyParameter(*factory, sampleRate, "SR", "Sample Rate", 20.0f, maxSampleRate, 5000.0f, maxSampleRate, mapping);
+            	sjf::helpers::ParameterFactory::setTooltip(createTrackedFrequencyParameter(*factory, sampleRate, "SR", "Sample Rate", 20.0f, maxSampleRate, 5000.0f, maxSampleRate, mapping), "The rate the signal is resampled at. Lower values add more aliasing.");
 			}
 
 			if constexpr (AddFilters)
 			{
-				createTrackedParameter(*factory, inputFilter, "InFilt", "Input Filter", false);
-				createTrackedParameter(*factory, outputFilter, "OutFilt", "Output Filter", false);
+				sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, inputFilter, "InFilt", "Input Filter", false), "Low-pass filter the signal before downsampling, to reduce aliasing.");
+				sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, outputFilter, "OutFilt", "Output Filter", false), "Low-pass filter the downsampled signal, to smooth out its steps.");
 				const auto range = juce::NormalisableRange<float> {-4.0f, 4.0f, 0.01f};
 				const auto att  = juce::AudioParameterFloatAttributes{};
 				const auto mapping = [this](const float x){
 					const auto mult = std::pow(2.0f, x);
 					return juce::jmin(static_cast<float>(spec.sampleRate * 0.49f), sampleRate.getParameterValue() * mult);
 				};
-				createTrackedParameter(*factory, outputFilterOctave, "OutFilt8ve", "Output Filter 8ve", range, 0.0f, mapping, att);
+				sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, outputFilterOctave, "OutFilt8ve", "Output Filter 8ve", range, 0.0f, mapping, att), "The output filter's cutoff, in octaves relative to the Sample Rate.");
 			}
 
 			if constexpr (AddJitter)
 			{
-				createTrackedPercentParameter(*factory, jitter, "Jitter", "Jitter", 0.0f, 100.0f, 50.0f, 0.0f, [](const float x){ return x * 0.01f * 0.25f;});
+				sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, jitter, "Jitter", "Jitter", 0.0f, 100.0f, 50.0f, 0.0f, [](const float x){ return x * 0.01f * 0.25f;}), "Randomly varies the timing of the resampling, making it less regular.");
 			}
 
             return factory;

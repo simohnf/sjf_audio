@@ -43,7 +43,7 @@ public:
                 /// BUT The DCBlockerWrapper::Parameters struct handles smoothing/reset etc the
 
             	if constexpr (AddOnSwitch)
-            		createTrackedParameter(*targetFactory, on, "DC", "DC Block", true);
+            		sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, on, "DC", "DC Block", true), "Remove any DC offset.");
 
              
             }

@@ -49,14 +49,14 @@ public:
             	if constexpr (InputPolarity)
             	{
 
-            		createTrackedParameter(*targetFactory, input[0], "InL" + Ø, "Input Left " + Ø, false);
-            		createTrackedParameter(*targetFactory, input[1], "InR" + Ø, "Input Right " + Ø, false);
+            		sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, input[0], "InL" + Ø, "Input Left " + Ø, false), "Invert the polarity of the left input.");
+            		sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, input[1], "InR" + Ø, "Input Right " + Ø, false), "Invert the polarity of the right input.");
             	}
 
             	if constexpr (OutputPolarity)
             	{
-            		createTrackedParameter(*targetFactory, output[0], "OutL" + Ø, "Output Left " + Ø, false);
-            		createTrackedParameter(*targetFactory, output[1], "OutR" + Ø, "Output Right " + Ø, false);
+            		sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, output[0], "OutL" + Ø, "Output Left " + Ø, false), "Invert the polarity of the left output.");
+            		sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, output[1], "OutR" + Ø, "Output Right " + Ø, false), "Invert the polarity of the right output.");
             	}
              
             }

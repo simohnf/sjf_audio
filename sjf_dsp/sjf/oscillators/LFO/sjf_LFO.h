@@ -160,11 +160,11 @@ public:
             }
             if constexpr (hasPhaseOffset)
             {
-            	createTrackedDegreeParameter(*factory, phaseOffset, "PhaseOffset", "Phase Offset", -180.0f, 180.0f, 0.0f, 0.0f);
+            	sjf::helpers::ParameterFactory::setTooltip(createTrackedDegreeParameter(*factory, phaseOffset, "PhaseOffset", "Phase Offset", -180.0f, 180.0f, 0.0f, 0.0f), "Offsets the phase between the two channels.");
             }
             if constexpr (hasInvert)
             {
-                createTrackedParameter(*factory, invert, "Invert", "Invert", {"None", "Left", "Right"}, 0);
+                sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, invert, "Invert", "Invert", {"None", "Left", "Right"}, 0), "Flips the LFO on one channel, for stereo movement.");
             }
 
             return factory;

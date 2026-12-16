@@ -45,7 +45,7 @@ public:
             	if constexpr (OnlyMonoSwitch)
             		createTrackedParameter(*targetFactory, mono, "Mono", "Mono", false );
             	else
-					createTrackedParameter(*targetFactory, matrix, "Mode", "Mode", {"Stereo", "Left", "Right", "Swap", "Mono"}, 0 );
+					sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, matrix, "Mode", "Mode", {"Stereo", "Left", "Right", "Swap", "Mono"}, 0 ), "Which input channels are used: stereo, left only, right only, swapped, or mono.");
             }
             else
             {

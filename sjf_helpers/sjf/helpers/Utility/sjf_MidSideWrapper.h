@@ -52,7 +52,7 @@ public:
                 if constexpr (StereoSpread)
                 {
                 	const auto mapping = [](const float x){ return x*0.01f*0.5f;};
-	                createTrackedPercentParameter(*targetFactory, spread, "Spread", "Stereo Spread", 0.0f, 200.0f, 100.0f, 100.0f, mapping);
+	                sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*targetFactory, spread, "Spread", "Stereo Spread", 0.0f, 200.0f, 100.0f, 100.0f, mapping), "Stereo width: 0% is mono, 100% is balanced, 200% is the sides only.");
                 }
              
             }

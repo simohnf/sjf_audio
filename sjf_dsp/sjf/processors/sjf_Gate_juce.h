@@ -28,7 +28,7 @@ public:
             createTrackedTimeParameter  (*factory, attack, "Att",  "Attack",  0.0f, 200.0f, 20.0f, 1.0f, {});
             createTrackedTimeParameter  (*factory, release, "Rel",  "Release",  1.0f, 2000.0f, 200.0f, 100.0f, {});
             createTrackedDecibelParameter(*factory, threshold, "Thr", "Threshold", -60.0f, 0.0f, -6.0f, -6.0f, {});
-            createTrackedRatioParameter(*factory, ratio, "Rat", "Ratio", 1.0f, 50.0f, 2.0f, 50.0f);
+            sjf::helpers::ParameterFactory::setTooltip(createTrackedRatioParameter(*factory, ratio, "Rat", "Ratio", 1.0f, 50.0f, 2.0f, 50.0f), "How strongly the signal is reduced below the threshold.");
             return factory;
         }
     } parameters;

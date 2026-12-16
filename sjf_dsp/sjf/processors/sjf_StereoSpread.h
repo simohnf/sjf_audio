@@ -50,13 +50,13 @@ public:
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
         {
             auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-        	createTrackedPercentParameter(*factory, lowAmount, "Low", "Low Amount", -100.0f, 100.0f, 0.0f, 100.0f);
-        	createTrackedPercentParameter(*factory, highAmount, "High", "High Amount", -100.0f, 100.0f, 0.0f, 100.0f);
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, lowAmount, "Low", "Low Amount", -100.0f, 100.0f, 0.0f, 100.0f), "How far the lowest spread band is panned. Negative values swap sides.");
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, highAmount, "High", "High Amount", -100.0f, 100.0f, 0.0f, 100.0f), "How far the highest spread band is panned. Negative values swap sides.");
 
-        	createTrackedFrequencyParameter(*factory, lowFreq, "LowF", "Low Frequency", 20.0f, 20000.0f, 1000.0f, 20.0f, {});
-        	createTrackedFrequencyParameter(*factory, highFreq, "HighF", "High Frequency", 20.0f, 20000.0f, 1000.0f, 20000.0f, {});
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedFrequencyParameter(*factory, lowFreq, "LowF", "Low Frequency", 20.0f, 20000.0f, 1000.0f, 20.0f, {}), "The bottom of the frequency range that gets spread. Frequencies below it stay centred.");
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedFrequencyParameter(*factory, highFreq, "HighF", "High Frequency", 20.0f, 20000.0f, 1000.0f, 20000.0f, {}), "The top of the frequency range that gets spread. Frequencies above it stay centred.");
 
-        	createTrackedParameter(*factory, order, "Order", "Order", 2, maxOrder, maxOrder);
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, order, "Order", "Order", 2, maxOrder, maxOrder), "The number of frequency bands spread across the stereo field.");
 
 
 

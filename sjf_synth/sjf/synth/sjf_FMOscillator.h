@@ -70,8 +70,8 @@ public:
 		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
 		{
 			auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-			createTrackedParameter(*factory, modulationType, "Type", "Modulation Type", {"Phase", "Frequency"}, 0);
-			createTrackedParameter(*factory, routing, "Route", "Routing", {"Parallel", "Series"}, 0);
+			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, modulationType, "Type", "Modulation Type", {"Phase", "Frequency"}, 0), "Use phase modulation or frequency modulation.");
+			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, routing, "Route", "Routing", {"Parallel", "Series"}, 0), "Parallel: both modulators drive the carrier. Series: one modulator drives the other.");
 			return factory;
 		}
 
@@ -82,9 +82,9 @@ public:
 			jassert(static_cast<size_t>(ratioNames.size()) == coarseRatios.size());
 
 			createTrackedParameter(factory, modOn[index], "On", "On", index == 0);
-			createTrackedParameter(factory, modRatio[index], "Ratio", "Ratio", ratioNames, 2);
-			createTrackedPercentParameter(factory, modFine[index], "Fine", "Fine", 0.0f, 100.0f, 50.0f, 0.0f);
-			createTrackedParameter(factory, modIndex[index], "Index", "Index", helpers::ParameterHelpers::createNormalisableRange(0.0f, MaxIndex, 2.0f), 2.0f);
+			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(factory, modRatio[index], "Ratio", "Ratio", ratioNames, 2), "The modulator's frequency as a multiple of the carrier's.");
+			sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(factory, modFine[index], "Fine", "Fine", 0.0f, 100.0f, 50.0f, 0.0f), "Raises the ratio, up to double.");
+			sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(factory, modIndex[index], "Index", "Index", helpers::ParameterHelpers::createNormalisableRange(0.0f, MaxIndex, 2.0f), 2.0f), "The modulation depth. Higher values add more harmonics.");
 		}
 
 		[[nodiscard]] float getRatio(const size_t index) const

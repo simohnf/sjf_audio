@@ -53,9 +53,11 @@ namespace sjf::helpers
             		return i;
             	};
                 auto p = createTrackedParameter(*factory, ratio, "Ratio", "Ratio",{"Off", "2X", "4X", "8X", "16X"}, 0, ratioMapping, attributes);
+            	sjf::helpers::ParameterFactory::setTooltip(p, "The oversampling factor. Higher values reduce aliasing but use more CPU.");
             	if (auto m = dynamic_cast<parameters::ParameterBase*>(p))
             		m->setModulatable(false);
                 p = createTrackedParameter(*factory, filterType, "FilterType", "Filter Type", {"FIR Equiripple", "IIR Polyphase"}, 0, {}, attributes);
+            	sjf::helpers::ParameterFactory::setTooltip(p, "FIR: linear phase, but more latency. IIR: less latency, but not linear phase.");
             	if (auto m = dynamic_cast<parameters::ParameterBase*>(p))
             		m->setModulatable(false);
                 return factory;

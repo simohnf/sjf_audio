@@ -34,16 +34,17 @@ public:
 	            {
 		            auto att = juce::AudioParameterIntAttributes{}.withAutomatable(false);
 	            	auto p = createTrackedParameter(*targetFactory, copies, "NCopies", "Num Copies", 1, MaxCopies, 1);
+	            	sjf::helpers::ParameterFactory::setTooltip(p, "The number of detuned copies of the oscillator.");
 	            	if (auto modulatable = dynamic_cast<sjf::helpers::parameters::ParameterBase*>(p))
 	            		modulatable->setModulatable(false);
 
-                	createTrackedPercentParameter(*targetFactory, tuning, "TSpread", "Tuning Spread", 0.0f, 100.0f, 50.0f, 20.0f, [](float x){
+                	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*targetFactory, tuning, "TSpread", "Tuning Spread", 0.0f, 100.0f, 50.0f, 20.0f, [](float x){
                 		x *= 0.01f;
                 		x *= 0.5f;
                 		x *= x;
 
                 		return x;
-                	});
+                	}), "How far the copies are detuned from each other.");
 	            }
 
             }

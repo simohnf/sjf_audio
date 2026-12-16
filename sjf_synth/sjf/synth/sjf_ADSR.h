@@ -361,7 +361,7 @@ namespace sjf
 			{
 				if (targetFactory)
 				{
-					createTrackedParameter(*targetFactory, mode, "Mode", "Mode", {"Legato", "Retrigger"}, 0);
+					sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*targetFactory, mode, "Mode", "Mode", {"Legato", "Retrigger"}, 0), "Retrigger restarts the envelope on every new note. Legato only restarts it when no other notes are held.");
 				}
 				else
 				{

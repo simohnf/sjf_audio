@@ -96,9 +96,9 @@ public:
         		m->setModulatable(false);
         	auto fRange = NormalisableRange<float>{100.0f, 20000.0f, 0.01f};
         	fRange.setSkewForCentre(1000.0f);
-        	createTrackedFrequencyParameter(*factory, damping, "Damping", "Damping", 100.0f, 20000.0f, 1000.0f, 2000.0f, [&](const float x){
+        	sjf::helpers::ParameterFactory::setTooltip(createTrackedFrequencyParameter(*factory, damping, "Damping", "Damping", 100.0f, 20000.0f, 1000.0f, 2000.0f, [&](const float x){
         		return helpers::functions::dsp_functions::calculateOnepoleCoefficient(x, static_cast<float>(spec.sampleRate));
-        	});
+        	}), "The frequency above which the reverb tail is damped.");
         	createTrackedPercentParameter(*factory, decay, "Decay", "Decay", 0.0f, 100.0f, 50.0f, 50.0f, [](const float x){ return pow(jmap(x*0.01f, 0.01f, 0.99f), 0.5f);});
         	createTrackedPercentParameter(*factory, diffusion, "Diffusion", "Diffusion", 0.0f, 100.0f, 50.0f, 50.0f, [&](const float x){return 0.25f + x*0.01f*0.249f;});
         	createTrackedPercentParameter(*factory, modulation, "Modulation", "Modulation", 0.0f, 100.0f, 50.0f, 50.0f, [&](const float x){return x*0.001f;});

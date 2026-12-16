@@ -39,7 +39,8 @@ public:
                                     const FloatMapping& mapping,
                                     const juce::AudioParameterFloatAttributes& attributes)
             {
-                parent.createTrackedPercentParameter   (factory, jitter, paramID+"J", jitterName, 0, 100, 50, 0);
+                const auto jitterParam = parent.createTrackedPercentParameter(factory, jitter, paramID+"J", jitterName, 0, 100, 50, 0);
+                sjf::helpers::ParameterFactory::setTooltip(jitterParam, "Randomly varies the " + paramName.toLowerCase() + " by up to this amount each time a grain is triggered.");
 
                 auto jitterMapping = helpers::ParameterHelpers::getPercentMapping();
                 auto m = [mapping, this, jitterMapping](float x){
@@ -109,6 +110,9 @@ public:
             pan.createParameters(*this, *factory, "GPan", "Grain Pan", "Pan Jitter", {-1.0f, 1.0f, 0.01f}, 0.0f, [](const float x){return (x+1.0f)*0.5f;}, att{}.withLabel(""));
             density.createParameters(*this, *factory, "GDen", "Grain Density", "Density Jitter", {0.0f, 100.0f, 0.01f}, 100.0f, [](const float x){return (x*0.01f);}, att{}.withLabel("%"));
             pitch.createParameters(*this, *factory, "GPit", "Grain Pitch", "Pitch Jitter", {-12.0f, 12.0f, 0.01f}, 0.0f, [](const float x){return std::pow(2.0f, x/12.0f);}, att{}.withLabel("st"));
+            sjf::helpers::ParameterFactory::setTooltip(rate.param, "How many grains are started per second.");
+            sjf::helpers::ParameterFactory::setTooltip(density.param, "The chance that each grain plays.");
+            sjf::helpers::ParameterFactory::setTooltip(length.param, "The grain length relative to the time between grains. Above about 50% the grains overlap.");
             createTrackedPercentParameter(*factory, feedback, "FB", "Feedback", 0.0f, 100.0f, 50.0f, 0.0f);
 
             return factory;

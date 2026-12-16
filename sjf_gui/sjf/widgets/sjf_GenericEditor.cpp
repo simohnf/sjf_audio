@@ -937,7 +937,13 @@ namespace sjf::generic_editor
 								if (const auto tt = p->getTooltip(); tt.isNotEmpty())
 									return tt;
 							}
-							return juce::String{"Set the " + helpers::ParameterFactory::getNameWithoutParentPrefix(*ranged, parameterGroup) + " for " + groupName};
+							// a default which suits the type of control
+							const auto name = sjf::helpers::ParameterFactory::getNameWithoutParentPrefix(*ranged, parameterGroup);
+							if (dynamic_cast<juce::AudioParameterBool*>(ranged))
+								return juce::String{"Turn " + name + " on or off for " + groupName};
+							if (dynamic_cast<juce::AudioParameterChoice*>(ranged))
+								return juce::String{"Choose the " + name + " for " + groupName};
+							return juce::String{"Set the " + name + " for " + groupName};
 						}
 
 						return juce::String{};

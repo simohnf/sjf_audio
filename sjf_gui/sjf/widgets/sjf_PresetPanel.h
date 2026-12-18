@@ -254,16 +254,17 @@ private:
 		if (!apvtsProvider)
 			return;
 
-		auto name = getText().upToLastOccurrenceOf("*", false, false);
+		static constexpr auto changedMarker = "*"; // shown after the name of a preset which has been changed
+		auto name = getText().upToLastOccurrenceOf(changedMarker, false, false);
 		if (name.isEmpty())
 			return;
 
 		if (helpers::PresetManager::presetChanged(apvtsProvider->getAPVTS(), parameters, name))
 		{
-			if (!getText().endsWith("*")) // only when the * first appears, DBG does nothing in release builds
+			if (!getText().endsWith(changedMarker)) // only when the marker first appears, DBG does nothing in release builds
 				DBG(helpers::PresetManager::describeDifferences(apvtsProvider->getAPVTS(), parameters, name));
 
-			name += "*";
+			name += changedMarker;
 		}
 
 		if (getText() != name)

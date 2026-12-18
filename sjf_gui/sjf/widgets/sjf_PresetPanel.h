@@ -34,15 +34,12 @@ public:
 		if (afterSave_)
 			afterSave_(vt);
 
-		if (apvts.isValid())
+		if (apvtsProvider)
 		{
-			if (paramVT.isValid())
-				paramVT.setProperty(helpers::preset_manager::ids::presetNameId, vt.getProperty(helpers::preset_manager::ids::presetNameId).toString(), nullptr);
-			else
-				apvts.setProperty(helpers::preset_manager::ids::presetNameId, vt.getProperty(helpers::preset_manager::ids::presetNameId).toString(), nullptr);
+			const auto id = helpers::preset_manager::ids::presetNameId;
+			getPresetTree().setProperty(id, vt.getProperty(id).toString(), nullptr);
 
-
-			ValueTreeRecurser::afterSave(vt, apvts, parameters, nullptr);
+			ValueTreeRecurser::afterSave(vt, apvtsProvider->getAPVTS().state, parameters, nullptr);
 
 			MessageManager::callAsync([&, safeThis = SafePointer(this)](){
 				if (safeThis)
@@ -56,8 +53,8 @@ public:
 			afterLoad_(vt);
 
 
-		if (apvts.isValid())
-			ValueTreeRecurser::afterLoad(vt, apvts, parameters, undoManager);
+		if (apvtsProvider)
+			ValueTreeRecurser::afterLoad(vt, apvtsProvider->getAPVTS().state, parameters, undoManager);
 
 		if (undoManager)
 		{
@@ -78,34 +75,9 @@ public:
 				return;
 
 			apvtsProvider = findParentComponentOfClass<helpers::PresetManager::APVTSProvider>();
+			// listen to the APVTS's own tree, not a copy, so that we're told when the whole state is replaced
 			if (apvtsProvider)
-			{
-				apvts = apvtsProvider->getAPVTS().state;
-				apvts.addListener(this);
-				auto xml = apvts.toXmlString();
-				if (parameters.getID().isEmpty() && apvts.hasProperty(helpers::preset_manager::ids::presetNameId))
-				{
-					const auto prop = apvts.getPropertyPointer(helpers::preset_manager::ids::presetNameId);
-					setText(prop->toString());
-				}
-				else if (auto child = apvts.getChildWithName(parameters.getID()); child.isValid())
-				{
-					if (const auto prop = child.getPropertyPointer(helpers::preset_manager::ids::presetNameId))
-					{
-						child.addListener(this);
-						paramVT = child;
-						setText(prop->toString());
-					}
-					else
-					{
-						jassertfalse;
-					}
-				}
-				else
-				{
-					jassertfalse;
-				}
-			}
+				apvtsProvider->getAPVTS().state.addListener(this);
 
 			checkForPresetChange();
 
@@ -119,10 +91,8 @@ public:
 
 	~PresetPanel() override
 	{
-		if (apvts.isValid())
-			apvts.removeListener(this);
-		if (paramVT.isValid())
-			paramVT.removeListener(this);
+		if (apvtsProvider)
+			apvtsProvider->getAPVTS().state.removeListener(this);
 	}
 
 
@@ -195,57 +165,28 @@ private:
 		}
 	};
 
-	void valueTreePropertyChanged (ValueTree& vt, const Identifier& property) override
+	/** The tree which holds the name of this group's preset. Needs apvtsProvider. */
+	juce::ValueTree getPresetTree() const
 	{
-		if (vt == paramVT)
-		{
-			if (property == helpers::preset_manager::ids::presetNameId)
-			{
-				setText(vt.getProperty(property).toString());
-			}
-		}
-		else if (parameters.getID().isEmpty() && vt == apvts && property == helpers::preset_manager::ids::presetNameId)
-		{
-			setText(vt.getProperty(property).toString());
-		}
-		else if (apvtsProvider)
-		{
-			auto forThisGroup = vt.getType().toString().startsWith(parameters.getID());
-			forThisGroup = forThisGroup | (vt.hasProperty(helpers::preset_manager::ids::idId) && vt.getProperty(helpers::preset_manager::ids::idId).toString().startsWith(parameters.getID()));
-			if (!forThisGroup)
-				return;
-
-			// ensure all params are properly updated before trying to trigger
-			// also means we only update once per batch updat of parameters (e.g. changing preset)
-			asyncUpdate.triggerUpdate();
-		}
+		const auto state = apvtsProvider->getAPVTS().state;
+		return parameters.getID().isEmpty() ? state : state.getChildWithName(parameters.getID());
 	}
 
-	void valueTreeRedirected(ValueTree& treeWhichHasBeenChanged) override
+	void valueTreePropertyChanged (ValueTree& vt, const Identifier&) override
 	{
-		if (apvts.isValid())
-		{
-			if (apvts == treeWhichHasBeenChanged)
-			{
-				if (const auto newVT = apvts.getChildWithName(parameters.getID()); newVT.isValid())
-				{
-					if (newVT != paramVT)
-					{
-						paramVT = newVT;
-						paramVT.addListener(this);
-					}
-				}
-				else if (paramVT.isValid())
-				{
-					jassertfalse;
-					paramVT.removeListener(this);
-				}
-			}
-		}
-		else
-		{
-			jassertfalse;
-		}
+		auto forThisGroup = vt.getType().toString().startsWith(parameters.getID());
+		forThisGroup = forThisGroup | (vt.hasProperty(helpers::preset_manager::ids::idId) && vt.getProperty(helpers::preset_manager::ids::idId).toString().startsWith(parameters.getID()));
+		if (!forThisGroup)
+			return;
+
+		// ensure all params are properly updated before trying to trigger
+		// also means we only update once per batch updat of parameters (e.g. changing preset)
+		asyncUpdate.triggerUpdate();
+	}
+
+	void valueTreeRedirected(ValueTree&) override
+	{
+		asyncUpdate.triggerUpdate();
 	}
 
 
@@ -255,9 +196,12 @@ private:
 			return;
 
 		static constexpr auto changedMarker = "*"; // shown after the name of a preset which has been changed
-		auto name = getText().upToLastOccurrenceOf(changedMarker, false, false);
+		auto name = getPresetTree().getProperty(helpers::preset_manager::ids::presetNameId).toString();
 		if (name.isEmpty())
+		{
+			setText({});
 			return;
+		}
 
 		if (helpers::PresetManager::presetChanged(apvtsProvider->getAPVTS(), parameters, name))
 		{
@@ -276,7 +220,6 @@ private:
 	UndoManager* undoManager = nullptr;
 	const AfterSave afterSave = {};
 	const AfterLoad afterLoad = {};
-	ValueTree apvts, paramVT;
 	helpers::PresetManager::APVTSProvider* apvtsProvider{nullptr};
 	using Callback = std::function<void()>;
 	helpers::AsyncCallbackInvoker<Callback> asyncUpdate{ [safeThis = SafePointer(this), this](){

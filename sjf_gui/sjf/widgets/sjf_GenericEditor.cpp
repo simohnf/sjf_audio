@@ -1832,7 +1832,6 @@ namespace sjf::generic_editor
 			, apvts(apvts_)
 			, group(group_)
 			, metadata(metadata_)
-			, state(apvts_.state)
 			, sequenceID(group.getID() + sjf::helpers::dynamic_processor_sequence::ids::sequenceTreeId)
 			, undoManager(undoManager_)
 			{
@@ -1861,17 +1860,14 @@ namespace sjf::generic_editor
 				addButton.onClick = [this]() { showAddProcessorMenu(); };
 				addAndMakeVisible(addButton);
 
-				if (state.isValid())
-				{
-					state.addListener(this);
-					valueTreeUpdated();
-				}
+				// listen to the APVTS's own tree, not a copy, so that we're told when the whole state is replaced
+				apvts.state.addListener(this);
+				valueTreeUpdated();
 			}
 
 			~SequenceListView() override
 			{
-				if (state.isValid())
-					state.removeListener(this);
+				apvts.state.removeListener(this);
 			}
 
 			// Sets active order (updates item visibility & layout bounds)
@@ -2045,7 +2041,7 @@ namespace sjf::generic_editor
 
 			void updateValueTree(const juce::var& updatedSequence) const
 			{
-				if (auto seq = state.getChildWithName(sequenceID); seq.isValid())
+				if (auto seq = apvts.state.getChildWithName(sequenceID); seq.isValid())
 				{
 					seq.setProperty(sjf::helpers::dynamic_processor_sequence::ids::sequencePropertyId,
 									updatedSequence, undoManager);
@@ -2078,35 +2074,27 @@ namespace sjf::generic_editor
 				if (treeWhosePropertyHasChanged.hasType(sequenceID) &&
 					property == sjf::helpers::dynamic_processor_sequence::ids::sequencePropertyId)
 				{
-					if (MessageManager::existsAndIsCurrentThread())
-					{
-						valueTreeUpdated();
-					}
-					else
-					{
-						asyncUpdater.triggerUpdate();
-					}
+					updateOnMessageThread();
 				}
 			}
 
-			void valueTreeRedirected(ValueTree& treeWhichHasBeenChanged) override
+			void valueTreeRedirected(ValueTree&) override
 			{
-				if (treeWhichHasBeenChanged == state)
-				{
-					state.removeListener(this);
-					state = apvts.state;
-					if (state.isValid())
-					{
-						state.addListener(this);
-						valueTreeUpdated();
-					}
-				}
+				updateOnMessageThread();
+			}
+
+			void updateOnMessageThread()
+			{
+				if (MessageManager::existsAndIsCurrentThread())
+					valueTreeUpdated();
+				else
+					asyncUpdater.triggerUpdate();
 			}
 
 			void valueTreeUpdated()
 			{
 
-				if (const auto vt = state.getChildWithName(sequenceID); vt.isValid())
+				if (const auto vt = apvts.state.getChildWithName(sequenceID); vt.isValid())
 				{
 					if (const auto propPointer =
 							vt.getPropertyPointer(sjf::helpers::dynamic_processor_sequence::ids::sequencePropertyId))
@@ -2401,8 +2389,6 @@ namespace sjf::generic_editor
 			juce::AudioProcessorValueTreeState& apvts;
 			const juce::AudioProcessorParameterGroup& group;
 			const helpers::ParameterFactory::GroupMetadata& metadata;
-
-			ValueTree state;
 
 			using Callback = std::function<void()>;
 			sjf::helpers::AsyncCallbackInvoker<Callback> asyncUpdater{[this]() { valueTreeUpdated(); }};

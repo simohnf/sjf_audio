@@ -219,8 +219,8 @@ private:
 
 			expectEquals(static_cast<int>(differences.size()), 2);
 			expectEquals(PresetManager::describeDifferences(apvts, group, preset),
-						 "TestA.Other: preset = A/B, state = B/A" + juce::String{juce::newLine}
-							 + "TestB.Extra: preset = <none>, state = 1" + juce::newLine);
+							juce::String{"TestA.Other: preset = A/B, state = B/A"} + juce::String{juce::NewLine::getDefault()}
+						  + juce::String{"TestB.Extra: preset = <none>, state = 1"} + juce::String{juce::NewLine::getDefault()});
 			restore();
 		}
 

@@ -79,7 +79,7 @@ class PhysicalModellingOscillator
 		void reset()
 		{
 			parameters.reset();
-			readIndex = 0ul; // impulse may have shrunk
+			readIndex = size_t{0}; // impulse may have shrunk
 			if (needsClearing)
 			{
 				std::ranges::fill(impulse, 0.0f);
@@ -128,9 +128,9 @@ class PhysicalModellingOscillator
 			const auto att = static_cast<size_t>(parameters.attack.currentValue * scale * static_cast<float>(samples - 1));
 			const auto rel = static_cast<size_t>(parameters.release.currentValue * scale * static_cast<float>(samples - 1));
 			auto maxVal = 0.0f;
-			for ( auto i = 0ul; i < samples; i++ )
+			for ( auto i = size_t{0}; i < samples; i++ )
 			{
-				const auto a = att > 0ul ? static_cast<float>(juce::jmin(att, i))/static_cast<float>(att) : 1.0f;  // 0.0f --> 1.0f
+				const auto a = att > size_t{0} ? static_cast<float>(juce::jmin(att, i))/static_cast<float>(att) : 1.0f;  // 0.0f --> 1.0f
 				const auto r = [&](){
 					const auto startOfRel = samples - 1 - rel;
 
@@ -153,7 +153,7 @@ class PhysicalModellingOscillator
 
 			const auto ampScale = maxVal > 0.0f ? 1.0f / maxVal : 1.0f;
 			juce::FloatVectorOperations::multiply(impulse.data(), ampScale, samples);
-			readIndex = 0ul;
+			readIndex = size_t{0};
 		}
 
 		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName)
@@ -458,9 +458,9 @@ private:
 			juce::FloatVectorOperations::copy(outputSamples, oscOut.data(), numSamples);
 		}
 
-		for (auto c = 0ul; c < context.getOutputBlock().getNumChannels(); ++c)
+		for (auto c = size_t{0}; c < context.getOutputBlock().getNumChannels(); ++c)
 		{
-			for (auto i = 0ul; i < context.getOutputBlock().getNumSamples(); ++i)
+			for (auto i = size_t{0}; i < context.getOutputBlock().getNumSamples(); ++i)
 			{
 				if (!std::isfinite(context.getOutputBlock().getSample(static_cast<int>(c), static_cast<int>(i))))
 					jassertfalse;

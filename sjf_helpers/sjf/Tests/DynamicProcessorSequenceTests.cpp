@@ -12,6 +12,7 @@
 
 #include <JuceHeader.h>
 #include "sjf_UnitTester/sjf_GenericTests.h"
+#include "sjf_UnitTester/sjf_TestProcessor.h"
 #include <sjf/helpers/sjf_Gain.h>
 #include <sjf/helpers/sjf_DynamicProcessorSequence.h>
 
@@ -66,32 +67,6 @@ using SFC = processor_sequence::SubFactoryConfig;
 using TestGain = Gain<>;
 using AttenuatingGain = Gain<-60, 0, -12>;
 
-
-struct TestProcessor : juce::AudioProcessor
-{
-	TestProcessor(juce::AudioProcessorValueTreeState::ParameterLayout& layout)
-	: apvts(*this, nullptr, "Params", std::move(layout))
-	{}
-
-	const String getName() const override { return "Test"; }
-	void prepareToPlay(double, int) override {}
-	void releaseResources() override {}
-	void processBlock(AudioBuffer<float>&, MidiBuffer&) override {}
-	double getTailLengthSeconds() const override { return 0;}
-	bool acceptsMidi() const override { return false;}
-	bool producesMidi() const override { return false;}
-	AudioProcessorEditor* createEditor() override { return nullptr;}
-	bool hasEditor() const override { return false;}
-	int getNumPrograms() override { return 0;}
-	int getCurrentProgram() override { return 0;}
-	void setCurrentProgram(int) override {}
-	const String getProgramName(int) override { return "";}
-	void changeProgramName(int, const String&) override {}
-	void getStateInformation(MemoryBlock&) override {}
-	void setStateInformation(const void*, int) override {}
-
-	juce::AudioProcessorValueTreeState apvts;
-};
 
 struct TanhProcessor
 {

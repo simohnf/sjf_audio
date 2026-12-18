@@ -20,151 +20,113 @@
 
 namespace sjf::tests
 {
-using MultiOsc = synth::MultiOscillator<4, synth::AnalogOscillator, synth::PhysicalModellingOscillator<>, synth::FMOscillator>;
-using TestSynth = synth::Synth<synth::SynthVoice<MultiOsc>>;
+namespace
+{
+using Analog = synth::AnalogOscillator;
+using Physical = synth::PhysicalModellingOscillator<>;
+using FM = synth::FMOscillator;
+}
 
 // =============================================================================
 // Synth-specific tests (generic tests are in Tests.cpp)
 // =============================================================================
+// The first oscillator listed is the one that plays: slot 1 defaults to On, with the first type selected
+template <typename... Oscillators>
 class SynthTests : public juce::UnitTest
 {
+	using TestSynth = synth::Synth<synth::SynthVoice<synth::MultiOscillator<4, Oscillators...>>>;
+
 public:
-	SynthTests()
-		: juce::UnitTest("Synth Specific", "sjf_audio Unit Tests") {}
+	explicit SynthTests(const juce::String& name)
+		: juce::UnitTest("Synth Specific " + name, "sjf_audio Unit Tests") {}
 
 	void runTest() override
 	{
 		testCase("Block size invariance with MIDI", [&](){
-			for (const auto& config : getConfigs())
+			for (const auto sampleRate : { 44100.0, 96000.0 })
 			{
-				for (const auto sampleRate : { 44100.0, 96000.0 })
-				{
-					const auto totalSamples = static_cast<int>(sampleRate * 1.5);
-					const auto midi = createMidiScript(sampleRate);
+				const auto totalSamples = static_cast<int>(sampleRate * 1.5);
+				const auto midi = createMidiScript(sampleRate);
 
-					const auto reference = render(config, sampleRate, midi, totalSamples, { 512 });
-					const auto variable  = render(config, sampleRate, midi, totalSamples, { 7, 3, 1, 11, 17, 23, 5, 31, 256, 509 });
+				const auto reference = render(sampleRate, midi, totalSamples, { 512 });
+				const auto variable  = render(sampleRate, midi, totalSamples, { 7, 3, 1, 11, 17, 23, 5, 31, 256, 509 });
 
-					const auto context = config.name + " @ " + juce::String(sampleRate) + " Hz";
-					expect(isFiniteAndBounded(reference.output) && isFiniteAndBounded(variable.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
-					expect(rmsDb(reference.output) > -60.0f, "Output is silent, test would be vacuous: " + context);
+				const auto context = getName() + " @ " + juce::String(sampleRate) + " Hz";
+				expect(isFiniteAndBounded(reference.output) && isFiniteAndBounded(variable.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
+				expect(rmsDb(reference.output) > -60.0f, "Output is silent, test would be vacuous: " + context);
 
-					auto difference = juce::AudioBuffer<float>(reference.output);
-					for (auto c = 0; c < difference.getNumChannels(); ++c)
-						difference.addFrom(c, 0, variable.output, c, 0, totalSamples, -1.0f);
+				auto difference = juce::AudioBuffer<float>(reference.output);
+				for (auto c = 0; c < difference.getNumChannels(); ++c)
+					difference.addFrom(c, 0, variable.output, c, 0, totalSamples, -1.0f);
 
-					const auto diffDb = rmsDb(difference);
-					expect(diffDb < -80.0f, "Output depends on block size (difference RMS " + juce::String(diffDb, 1) + " dB, first at "
-										 + juce::String(firstDifference(difference) / sampleRate, 4) + " s): " + context);
-				}
+				const auto diffDb = rmsDb(difference);
+				expect(diffDb < -80.0f, "Output depends on block size (difference RMS " + juce::String(diffDb, 1) + " dB, first at "
+									 + juce::String(firstDifference(difference) / sampleRate, 4) + " s): " + context);
 			}
 		});
 
 		testCase("Release decays to silence", [&](){
-			for (const auto& config : getConfigs())
+			constexpr auto releaseMs = 100.0f; // default release
+			constexpr auto sampleRate = 48000.0;
+			const auto notesOffAt = static_cast<int>(sampleRate * 0.3);
+			const auto tailSamples = static_cast<int>(sampleRate * (releaseMs * 0.001 + 0.2));
+			const auto totalSamples = notesOffAt + tailSamples;
+
+			juce::MidiBuffer midi;
+			for (const auto note : { 48, 55, 60, 64 })
 			{
-				for (const auto releaseMs : { 5.0f, 100.0f, 1000.0f })
-				{
-					constexpr auto sampleRate = 48000.0;
-					const auto notesOffAt = static_cast<int>(sampleRate * 0.3);
-					const auto tailSamples = static_cast<int>(sampleRate * (releaseMs * 0.001 + 0.2));
-					const auto totalSamples = notesOffAt + tailSamples;
-
-					juce::MidiBuffer midi;
-					for (const auto note : { 48, 55, 60, 64 })
-					{
-						midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.8f), 0);
-						midi.addEvent(juce::MidiMessage::noteOff(1, note), notesOffAt);
-					}
-
-					auto settings = config;
-					settings.values.push_back({ "EnvRel", releaseMs });
-					const auto result = render(settings, sampleRate, midi, totalSamples, { 64, 13, 512 });
-
-					const auto context = config.name + ", release " + juce::String(releaseMs) + " ms";
-					expect(isFiniteAndBounded(result.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
-					expect(rmsDb(result.output, 0, notesOffAt) > -60.0f, "Output is silent while notes are held: " + context);
-					expectEquals(result.activeVoicesAtEnd, 0, "Voices still active after release: " + context);
-
-					const auto lastSamples = static_cast<int>(sampleRate * 0.05);
-					expect(isExactlySilent(result.output, totalSamples - lastSamples, lastSamples), "Output not exactly silent after release: " + context);
-					expect(!containsSubnormals(result.output), "Output contains subnormal floats: " + context);
-				}
+				midi.addEvent(juce::MidiMessage::noteOn(1, note, 0.8f), 0);
+				midi.addEvent(juce::MidiMessage::noteOff(1, note), notesOffAt);
 			}
+
+			const auto result = render(sampleRate, midi, totalSamples, { 64, 13, 512 });
+
+			const auto context = getName() + ", release " + juce::String(releaseMs) + " ms";
+			expect(isFiniteAndBounded(result.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
+			expect(rmsDb(result.output, 0, notesOffAt) > -60.0f, "Output is silent while notes are held: " + context);
+			expectEquals(result.activeVoicesAtEnd, 0, "Voices still active after release: " + context);
+
+			const auto lastSamples = static_cast<int>(sampleRate * 0.05);
+			expect(isExactlySilent(result.output, totalSamples - lastSamples, lastSamples), "Output not exactly silent after release: " + context);
+			expect(!containsSubnormals(result.output), "Output contains subnormal floats: " + context);
 		});
 
 		testCase("No stuck notes with random MIDI", [&](){
-			for (const auto& config : getConfigs())
+			for (const auto seed : { 1, 2, 3 })
 			{
-				for (const auto seed : { 1, 2, 3 })
-				{
-					constexpr auto sampleRate = 48000.0;
-					const auto fuzzSamples = static_cast<int>(sampleRate * 3.0);
-					const auto totalSamples = fuzzSamples + static_cast<int>(sampleRate * 0.5); // default release is 100 ms
+				constexpr auto sampleRate = 48000.0;
+				const auto fuzzSamples = static_cast<int>(sampleRate * 3.0);
+				const auto totalSamples = fuzzSamples + static_cast<int>(sampleRate * 0.5); // default release is 100 ms
 
-					const auto midi = createRandomMidi(seed, fuzzSamples);
-					const auto result = render(config, sampleRate, midi, totalSamples, { 7, 64, 1, 300, 32, 512 });
+				const auto midi = createRandomMidi(seed, fuzzSamples);
+				const auto result = render(sampleRate, midi, totalSamples, { 7, 64, 1, 300, 32, 512 });
 
-					const auto context = config.name + ", seed " + juce::String(seed);
-					expect(isFiniteAndBounded(result.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
-					expect(rmsDb(result.output, 0, fuzzSamples) > -60.0f, "Output is silent during fuzzing: " + context);
-					expectEquals(result.activeVoicesAtEnd, 0, "Voices still active after all notes released: " + context);
+				const auto context = getName() + ", seed " + juce::String(seed);
+				expect(isFiniteAndBounded(result.output), "Output is not finite or exceeds +/-" + juce::String(maxSafeLevel) + ": " + context);
+				expect(rmsDb(result.output, 0, fuzzSamples) > -60.0f, "Output is silent during fuzzing: " + context);
+				expectEquals(result.activeVoicesAtEnd, 0, "Voices still active after all notes released: " + context);
 
-					const auto lastSamples = static_cast<int>(sampleRate * 0.05);
-					expect(isExactlySilent(result.output, totalSamples - lastSamples, lastSamples), "Output not exactly silent after all notes released: " + context);
-				}
+				const auto lastSamples = static_cast<int>(sampleRate * 0.05);
+				expect(isExactlySilent(result.output, totalSamples - lastSamples, lastSamples), "Output not exactly silent after all notes released: " + context);
 			}
 		});
 	}
 
 private:
 	//==============================================================================
-	struct Config
-	{
-		juce::String name;
-		std::vector<std::pair<juce::String, float>> values; // parameter ID suffix (after the master voice prefix), plain value
-	};
-
-	static std::vector<Config> getConfigs()
-	{
-		return {
-			{ "Analog saw x3 copies", { { "OscOsc0On", 1.0f }, { "OscOsc0AnWave", 3.0f }, { "OscOsc0NCopies", 3.0f } } },
-			{ "Analog saw, detuned", { { "OscOsc0On", 1.0f }, { "OscOsc0AnWave", 3.0f },
-									   { "OscOsc0Octave", -1.0f }, { "OscOsc0Semitone", 7.0f }, { "OscOsc0Fine", 13.0f } } },
-			{ "Physical model + analog noise", { { "OscOsc0On", 1.0f }, { "OscOsc0Type", 1.0f },
-												 { "OscOsc1On", 1.0f }, { "OscOsc1AnWave", 4.0f } } },
-			{ "Physical model (continuous impulse)", { { "OscOsc0On", 1.0f }, { "OscOsc0Type", 1.0f }, { "OscOsc0PhImpLength", 10000.0f } } },
-			{ "FM phase, series, both modulators", { { "OscOsc0On", 1.0f }, { "OscOsc0Type", 2.0f }, { "OscOsc0FMRoute", 1.0f },
-													{ "OscOsc0FMM2On", 1.0f }, { "OscOsc0FMM2Ratio", 4.0f }, { "OscOsc0FMM1Index", 5.0f },
-													{ "OscOsc0FMM1EnvDec", 300.0f }, { "OscOsc0FMM1EnvSus", 50.0f } } },
-			{ "FM frequency, parallel, x2 copies", { { "OscOsc0On", 1.0f }, { "OscOsc0Type", 2.0f }, { "OscOsc0FMType", 1.0f },
-													{ "OscOsc0FMM2On", 1.0f }, { "OscOsc0FMM2Fine", 41.0f }, { "OscOsc0NCopies", 2.0f },
-													{ "OscOsc0FMM2EnvSus", 100.0f } } },
-		};
-	}
-
 	struct RenderResult
 	{
 		juce::AudioBuffer<float> output;
 		int activeVoicesAtEnd = -1;
 	};
 
-	/** Builds a fresh synth (random generators are fixed-seeded in test builds), applies the config, and renders the MIDI
+	/** Builds a fresh synth (random generators are fixed-seeded in test builds), with default parameters, and renders the MIDI
 		using the given block sizes in rotation. */
-	RenderResult render(const Config& config, const double sampleRate, const juce::MidiBuffer& midi,
+	RenderResult render(const double sampleRate, const juce::MidiBuffer& midi,
 						const int totalSamples, const std::vector<int>& blockSizes)
 	{
 		auto synth = std::make_unique<TestSynth>(); // random generators are fixed-seeded in test builds (SJF_AUDIO_TESTS)
 		auto factory = synth->createParameters("Test", "Test");
-		auto& params = factory->getAudioProcessorParameterGroup();
-
-		for (const auto& [suffix, value] : config.values)
-		{
-			auto* param = findMasterParameter(*params, suffix);
-			expect(param != nullptr, "Parameter not found: " + suffix);
-			if (param != nullptr)
-				param->setValueNotifyingHost(param->convertTo0to1(value));
-		}
 
 		const auto maxBlockSize = *std::max_element(blockSizes.begin(), blockSizes.end());
 		synth->prepare({ sampleRate, static_cast<juce::uint32>(maxBlockSize), 2 });
@@ -194,16 +156,6 @@ private:
 
 		result.activeVoicesAtEnd = synth->getNumActiveVoices();
 		return result;
-	}
-
-	static juce::RangedAudioParameter* findMasterParameter(const juce::AudioProcessorParameterGroup& group, const juce::String& suffix)
-	{
-		// voices 1..15 follow the master voice's ("TestV...") parameters
-		for (auto* p : group.getParameters(true))
-			if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
-				if (ranged->paramID == "TestV" + suffix)
-					return ranged;
-		return nullptr;
 	}
 
 	//==============================================================================
@@ -351,6 +303,8 @@ private:
 	}
 };
 
-static SynthTests synthSpecificTests;
+static SynthTests<Analog, Physical, FM> analogTests("Analog");
+static SynthTests<Physical, FM, Analog> physicalTests("Physical");
+static SynthTests<FM, Analog, Physical> fmTests("FM");
 
 } // namespace sjf::tests

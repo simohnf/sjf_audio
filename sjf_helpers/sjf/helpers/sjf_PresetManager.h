@@ -322,14 +322,7 @@ class PresetManager
 						for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
 						{
 							auto propName = vt.getPropertyName(static_cast<int>(i));
-							auto paramID = groupId + propName;
-							if (apvts.state.getProperty(paramID))
-							{
-								if (apvts.state.getProperty(paramID) != vt.getProperty(propName))
-									return false;
-								count ++;
-							}
-							else if (auto child = apvts.state.getChildWithName(groupId); child.isValid())
+							if (auto child = apvts.state.getChildWithName(groupId); child.isValid())
 							{
 								if (auto prop = child.getPropertyPointer(propName))
 								{

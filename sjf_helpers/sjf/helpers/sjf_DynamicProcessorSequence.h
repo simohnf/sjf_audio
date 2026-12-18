@@ -295,9 +295,10 @@ public:
 
     			jassert(strArr.size() <= static_cast<int>(NumProcessors));
 
-    			for ( auto i = 0ul; i < jmin(static_cast<size_t>(strArr.size()), NumProcessors); ++i)
+    			// not limited to NumProcessors tokens, as some may be processors that no longer exist
+    			auto numAdded = 0ul;
+    			for (const auto& token : strArr)
     			{
-    				const auto& token = strArr[static_cast<int>(i)];
     				auto processor = InactiveSlot;
     				if (idToTupleIndexMap.contains (token))
     				{
@@ -305,23 +306,23 @@ public:
     				}
     				else if (token.containsOnly("0123456789"))
     				{
-    					if (!(strArr[static_cast<int>(i)].getIntValue() == InactiveSlot || strArr[static_cast<int>(i)].getIntValue() < static_cast<int>(NumProcessors)))
+    					// old format saved indices, with InactiveSlot marking the end
+    					processor = static_cast<size_t>(token.getIntValue()); // negative (overflowed) values become out of range
+    					if (processor >= NumProcessors)
     					{
-    						jassertfalse; // if you hit this you changed the number of processors
-    						continue;
+    						jassert(processor == InactiveSlot); // if you hit this you changed the number of processors
+    						break;
     					}
-    					processor = static_cast<size_t>(strArr[static_cast<int>(i)].getIntValue());
     				}
     				else
     				{
-    					jassertfalse; // if you hit this you changed the number of processors
+    					jassertfalse; // if you hit this you removed or renamed a processor
+    					continue;
     				}
-    				if (processor == InactiveSlot)
-    					break;
 
     				if (!alreadyAdded[processor])
     				{
-    					ret[i] = processor;
+    					ret[numAdded++] = processor;
     					alreadyAdded[processor] = true;
     				}
     			}

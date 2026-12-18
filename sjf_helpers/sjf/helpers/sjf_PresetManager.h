@@ -86,12 +86,14 @@ class PresetManager
             {
                 auto preset = saveToVT(group, true);
 
-                preset.setProperty(preset_manager::ids::presetNameId, presetName, nullptr);
+                // stored with the same separator on every platform, as the name is also used to find the file
+                const auto name = presetName.replaceCharacter('\\', '/');
+                preset.setProperty(preset_manager::ids::presetNameId, name, nullptr);
 
             	if (afterSave)
             		afterSave(preset);
 
-                auto presetFile = targetDir.getChildFile(presetName + extension);
+                auto presetFile = targetDir.getChildFile(name + extension);
                 if (presetFile.getParentDirectory().createDirectory()) // the name may include folders, e.g. "Bass/HardBass"
                     saveToFile(preset, presetFile);
                 else

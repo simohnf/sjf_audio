@@ -1937,7 +1937,8 @@ namespace sjf::generic_editor
 					MessageManager::callAsync(
 						[&, safeThis = SafePointer(this)]()
 						{
-							if (safeThis)
+							// the sequence may have been emptied since this was queued
+							if (safeThis && !activeSequence.empty())
 								onItemClicked(activeSequence[0]);
 						});
 				}

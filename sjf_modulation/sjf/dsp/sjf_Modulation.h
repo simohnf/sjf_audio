@@ -305,10 +305,10 @@ namespace sjf::dsp::modulation{
 			// 1. Advance modulators in chain
 			modulators.process(context);
 
-			const auto& connections = connectionsBuffer.getRead();
-
 			// 2a. Clear previous offsets on all non-active targets
+			// (must be before getRead(), so the connections read are at least as new as the removals)
 			connectionRemover.removeAll();
+			const auto& connections = connectionsBuffer.getRead();
 			// 2b. Clear previous offsets on all active targets
 			for (const auto& conn : connections)
 				if (conn.target != nullptr)
@@ -731,8 +731,6 @@ namespace sjf::dsp::modulation{
 			{
 				auto xml = stateTree.toXmlString();
 				jassert(stateTree.getType() == id);
-				auto& connections = connectionsBuffer.getWrite();
-
 				const auto connectionsString = stateTree.getProperty(ids::connectionID, "").toString();
 
 				{ /// If you hit an assert inside this block you probably loaded a preset that has an old/removed modulator ID
@@ -749,10 +747,11 @@ namespace sjf::dsp::modulation{
 						return;
 					}
 				}
-				connections = stringToConnections(connectionsString);
-
-				connectionRemover.updateActiveConnections(connections);
+				const auto connections = stringToConnections(connectionsString);
+				connectionsBuffer.getWrite() = connections;
 				connectionsBuffer.updateWriteIndex();
+				// must be after publishing, otherwise the audio thread can clear a target and then re-apply the old connection
+				connectionRemover.updateActiveConnections(connections);
 			}
 			else
 			{
@@ -876,6 +875,9 @@ namespace sjf::dsp::modulation{
 
 			void resize(const size_t size)
 			{
+				if (size == modulatables.size())
+					return; // setTotalSize empties the fifo, and this is called on every state load
+
 				modulatables.resize(size, nullptr);
 				fifo.setTotalSize(static_cast<int>(size));
 			}

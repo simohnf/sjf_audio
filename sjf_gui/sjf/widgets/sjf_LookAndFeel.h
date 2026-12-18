@@ -32,7 +32,7 @@ public:
 
 	static size_t getInitialPluginRandomSeed()
 	{
-		static const auto seed = static_cast<size_t>(juce::String(JucePlugin_Name).hashCode());
+		static const auto seed = static_cast<size_t>(sjf::helpers::plugin::strings::name.hashCode());
 		return seed;
 	}
 

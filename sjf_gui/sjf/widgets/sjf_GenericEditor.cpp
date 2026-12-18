@@ -2725,7 +2725,7 @@ namespace sjf::generic_editor
 
 		addAndMakeVisible(presets);
 		addAndMakeVisible(label);
-		label.setText(JucePlugin_Name, dontSendNotification);
+		label.setText(sjf::helpers::plugin::strings::name, dontSendNotification);
 		label.setJustificationType(juce::Justification::centred);
 
 		if (undoManager)

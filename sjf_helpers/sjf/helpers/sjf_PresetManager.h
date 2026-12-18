@@ -16,14 +16,12 @@
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
 #include <sjf/helpers/sjf_StateIds.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 namespace sjf::helpers
 {
 	namespace preset_manager::strings
     {
     	const static juce::String savePreset = "Save Preset";
-    	const static juce::String PluginName = JucePlugin_Name;
-    	const static juce::String PluginNameNoSpaces = PluginName.replace(" ", "");
-
     }
 
 class PresetManager
@@ -51,7 +49,7 @@ class PresetManager
         static juce::File getProjectWriteableRoot()
         {
             const static auto userMusicDir = juce::File::getSpecialLocation(juce::File::SpecialLocationType::userMusicDirectory);
-            const static auto projectDir = userMusicDir.getChildFile("sjf").getChildFile(preset_manager::strings::PluginName);
+            const static auto projectDir = userMusicDir.getChildFile("sjf").getChildFile(plugin::strings::name);
             ignoreUnused(projectDir.createDirectory());
             return projectDir;
         }
@@ -221,7 +219,7 @@ class PresetManager
         {
             auto id = ParameterFactory::getNameWithoutParentPrefix(group).replace(" ", "");
             if (id.isEmpty())
-                id = preset_manager::strings::PluginNameNoSpaces;
+                id = plugin::strings::nameNoSpaces;
             return id;
         }
 
@@ -229,7 +227,7 @@ class PresetManager
         {
         	auto id = ParameterFactory::getIDWithoutParentPrefix(group).replace(" ", "");
         	if (id.isEmpty())
-        		id = preset_manager::strings::PluginNameNoSpaces;
+        		id = plugin::strings::nameNoSpaces;
         	return id;
         }
 
@@ -397,7 +395,7 @@ class PresetManager
 
 		static void comparePresetTree(Comparison& comparison, const juce::ValueTree& vt, const juce::String& parentId, const bool isTopLevel)
 		{
-			const auto groupId = (parentId == preset_manager::strings::PluginNameNoSpaces ? "" : parentId) + vt.getType().toString();
+			const auto groupId = (parentId == plugin::strings::nameNoSpaces ? "" : parentId) + vt.getType().toString();
 
 			if (vt.hasProperty(preset_manager::ids::value))
 			{

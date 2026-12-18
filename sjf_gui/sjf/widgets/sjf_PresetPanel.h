@@ -64,7 +64,7 @@ public:
 			auto name_ = vt.getPropertyPointer(helpers::preset_manager::ids::presetNameId);
 			auto name = name_ ? name_->toString() : "";
 			auto paramsName =  helpers::ParameterFactory::getNameWithoutParentPrefix(parameters);
-			paramsName = paramsName.isEmpty() ? helpers::preset_manager::strings::PluginName : paramsName;
+			paramsName = paramsName.isEmpty() ? helpers::plugin::strings::name : paramsName;
 			undoManager->setCurrentTransactionName("Load \"" + name + "\" preset for " + paramsName);
 			// undoManager->beginNewTransaction();
 		}
@@ -114,7 +114,7 @@ public:
 
 		auto processorName = helpers::ParameterFactory::getNameWithoutParentPrefix(parameters);
 
-		ComboBox::setTooltip("Load/Save preset for " + (processorName.isNotEmpty() ? processorName : JucePlugin_Name));
+		ComboBox::setTooltip("Load/Save preset for " + (processorName.isNotEmpty() ? processorName : helpers::plugin::strings::name));
 	}
 
 	~PresetPanel() override

@@ -8,6 +8,12 @@
 
 #include <JuceHeader.h>
 
+namespace sjf::helpers::plugin::strings
+{
+    inline const juce::String name{JucePlugin_Name};
+    inline const juce::String nameNoSpaces{name.replace(" ", "")}; // used for the root of preset state
+}
+
 namespace sjf::gui::modulation::ids
 {
     inline const juce::Identifier modulatedID{"modulated"}; // set on components which are being modulated

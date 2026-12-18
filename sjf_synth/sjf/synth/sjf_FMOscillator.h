@@ -177,7 +177,7 @@ public:
 
 		for (auto m = 0ul; m < NumModulators; ++m)
 		{
-			const auto modID = modulatorsID + juce::String{m + 1};
+			const auto modID = modulatorsID + "M" + juce::String{m + 1};
 			const auto modName = modulatorsName + " Mod " + juce::String{m + 1};
 
 			// child factories are moved into their parent, so build each subtree before adding it

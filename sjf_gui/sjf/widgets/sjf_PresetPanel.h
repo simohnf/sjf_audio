@@ -96,13 +96,20 @@ public:
 	}
 
 
+	/** Shows the menu ourselves, as ComboBox::showPopup() would replace the menu's ticks with its own. */
 	void showPopup() override
 	{
 		if (undoManager)
 			undoManager->beginNewTransaction();
-		if (const auto m = getRootMenu())
-			*m = sjf::helpers::PresetManager::getPresetPopupMenu(parameters, extension, SafePointer<ComboBox>(this), afterSave, afterLoad);
-		ComboBox::showPopup();
+
+		const auto currentName = apvtsProvider ? getPresetTree().getProperty(helpers::preset_manager::ids::presetNameId).toString() : juce::String{};
+		auto menu = helpers::PresetManager::getPresetPopupMenu(parameters, extension, SafePointer<ComboBox>(this), afterSave, afterLoad, currentName);
+		menu.setLookAndFeel(&getLookAndFeel());
+		menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
+													 .withMinimumWidth(getWidth())
+													 .withMaximumNumColumns(1)
+													 .withStandardItemHeight(getHeight() - 2), // the height of the ComboBox's label
+						   [safeThis = SafePointer(this)](int) { if (safeThis) safeThis->hidePopup(); }); // or it won't open again
 	}
 
 private:

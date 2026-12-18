@@ -129,11 +129,11 @@ class PresetManager
         }
         
         
-        static juce::PopupMenu getPresetPopupMenu(const juce::AudioProcessorParameterGroup& group, const juce::String& extension = getDefaultExtension(), juce::Component::SafePointer<juce::ComboBox> parent = nullptr, const AfterSaveCallback& afterSave = {}, const AfterLoadCallback& afterLoad = {})
+        static juce::PopupMenu getPresetPopupMenu(const juce::AudioProcessorParameterGroup& group, const juce::String& extension = getDefaultExtension(), juce::Component::SafePointer<juce::ComboBox> parent = nullptr, const AfterSaveCallback& afterSave = {}, const AfterLoadCallback& afterLoad = {}, const juce::String& currentName = {})
         {
             juce::PopupMenu m;
 
-            auto itemId = populatePresetPopupMenu(1, m, group, getProjectWriteableRoot().getChildFile(getGroupNameWithNoSpaces(group)), {}, extension, afterLoad);
+            auto itemId = populatePresetPopupMenu(1, m, group, getProjectWriteableRoot().getChildFile(getGroupNameWithNoSpaces(group)), {}, extension, afterLoad, currentName);
             m.addSeparator();
             auto save = juce::PopupMenu::Item();
             save.itemID = itemId;
@@ -546,8 +546,9 @@ class PresetManager
         }
 
 
-        /** Adds the presets in dir, with a submenu for each folder. relativePath is that of dir within the group's folder. */
-        static int populatePresetPopupMenu(int startId, juce::PopupMenu& m, const juce::AudioProcessorParameterGroup& group, const juce::File& dir, const juce::String& relativePath, const juce::String& extension, const AfterLoadCallback& afterLoad)
+        /** Adds the presets in dir, with a submenu for each folder. relativePath is that of dir within the group's folder.
+         *  The preset called currentName is ticked, as are the folders which it is in. */
+        static int populatePresetPopupMenu(int startId, juce::PopupMenu& m, const juce::AudioProcessorParameterGroup& group, const juce::File& dir, const juce::String& relativePath, const juce::String& extension, const AfterLoadCallback& afterLoad, const juce::String& currentName)
         {
             if (!dir.isDirectory())
                 return startId;
@@ -563,8 +564,8 @@ class PresetManager
                     loadPreset(group, name, e, al);
                 };
                 item.itemID = startId;
-                item.text = name;
-                item.isTicked = false;
+                item.text = file.getFileNameWithoutExtension(); // the folders are shown by the submenus
+                item.isTicked = name == currentName;
                 item.isEnabled = true;
                 m.addItem(item);
 
@@ -575,9 +576,10 @@ class PresetManager
             for (const auto& subDir : dir.findChildFiles(findFolders, false, "*", juce::File::FollowSymlinks::noCycles))
             {
                 juce::PopupMenu subMenu;
-                startId = populatePresetPopupMenu(startId, subMenu, group, subDir, relativePath + subDir.getFileName() + "/", extension, afterLoad);
+                const auto folderPath = relativePath + subDir.getFileName() + "/";
+                startId = populatePresetPopupMenu(startId, subMenu, group, subDir, folderPath, extension, afterLoad, currentName);
                 if (subMenu.getNumItems() > 0)
-                    m.addSubMenu(subDir.getFileName(), subMenu);
+                    m.addSubMenu(subDir.getFileName(), subMenu, true, std::unique_ptr<juce::Drawable>{}, currentName.startsWith(folderPath));
             }
 
             return startId;

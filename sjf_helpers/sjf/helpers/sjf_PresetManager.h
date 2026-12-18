@@ -297,7 +297,7 @@ class PresetManager
 			}
 
 			const auto groupID = group.getID();
-			const auto parentID = groupID.upToFirstOccurrenceOf(helpers::ParameterFactory::getIDWithoutParentPrefix(group), false, true);
+			const auto parentID = group.getParent() != nullptr ? group.getParent()->getID() : juce::String{};
 			auto count = size_t{0};
 			struct RecursePresetTree
 			{

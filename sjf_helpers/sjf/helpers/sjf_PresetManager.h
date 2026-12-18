@@ -450,10 +450,18 @@ class PresetManager
 					items.push_back({ranged->getParameterID(), {}, {}, ranged->convertFrom0to1(ranged->getValue())});
 			}
 
+			// matched by exact name, as a prefix of a group's ID can also be another group, e.g. B1 and B10
+			juce::StringArray types;
+			addStateTypes(group.getID(), true, types); // a parameter group doesn't say whether it is a sequence
+			for (const auto* child : group.getSubgroups(true))
+				addStateTypes(child->getID(), true, types);
+			const auto isWholePlugin = group.getParent() == nullptr; // which should contain every state tree
+
 			for (const auto& child : apvts.state)
 			{
-				if (child.getType() != preset_manager::ids::param && child.getType().toString().startsWith(group.getID()))
-					addStateProperties(items, child, child.getType().toString());
+				const auto type = child.getType().toString();
+				if (child.getType() != preset_manager::ids::param && (isWholePlugin || types.contains(type)))
+					addStateProperties(items, child, type);
 			}
 
 			return items;
@@ -486,15 +494,21 @@ class PresetManager
 			}
 		}
 
+		/** The names of the state trees which a group may have. */
+		static void addStateTypes(const juce::String& groupID, const bool isSequence, juce::StringArray& types)
+		{
+			types.add(groupID);
+
+			if (isSequence)
+				types.add(groupID + dynamic_processor_sequence::ids::sequenceTreeId.toString());
+
+			// nothing says which group has the modulation system, so allow this for any of them
+			types.add(groupID + sjf::dsp::modulation::ids::modulationConnectionsID.toString());
+		}
+
 		static void collectStateTypes(const ParameterFactory::GroupMetadata& node, juce::StringArray& types)
 		{
-			types.add(node.groupID);
-
-			if (node.isDynamicProcessorSequenceGroup())
-				types.add(node.groupID + dynamic_processor_sequence::ids::sequenceTreeId.toString());
-
-			// the metadata doesn't say which group has the modulation system, so allow this for any of them
-			types.add(node.groupID + sjf::dsp::modulation::ids::modulationConnectionsID.toString());
+			addStateTypes(node.groupID, node.isDynamicProcessorSequenceGroup(), types);
 
 			for (const auto& child : node.children)
 				collectStateTypes(child, types);

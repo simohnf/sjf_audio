@@ -235,6 +235,8 @@ class PresetManager
     	{
     		if (!apvtsState.isValid())
     			return;
+			removeUnknownStateTrees(apvtsState, groupMetaData);
+
     		struct FindTopLevelGroup
     		{
     			static const juce::AudioProcessorParameterGroup* find(const juce::AudioProcessorParameterGroup& grp, const juce::String& id)
@@ -386,6 +388,38 @@ class PresetManager
     	}
 
     private:
+		/** Removes the children of a saved state which the current layout doesn't use, e.g. those left over from an older
+		 *  version of the plugin. They can't be saved in a preset, so presetChanged() would always report a change.
+		 *  Does nothing without metadata. Any new type of state tree needs adding to collectStateTypes(). */
+		static void removeUnknownStateTrees(juce::ValueTree state, const ParameterFactory::GroupMetadata* metadata)
+		{
+			if (!metadata)
+				return;
+
+			juce::StringArray types{preset_manager::ids::param.toString()};
+			collectStateTypes(*metadata, types);
+
+			for (auto i = state.getNumChildren(); --i >= 0;)
+			{
+				if (!types.contains(state.getChild(i).getType().toString()))
+					state.removeChild(i, nullptr);
+			}
+		}
+
+		static void collectStateTypes(const ParameterFactory::GroupMetadata& node, juce::StringArray& types)
+		{
+			types.add(node.groupID);
+
+			if (node.isDynamicProcessorSequenceGroup())
+				types.add(node.groupID + dynamic_processor_sequence::ids::sequenceTreeId.toString());
+
+			// the metadata doesn't say which group has the modulation system, so allow this for any of them
+			types.add(node.groupID + sjf::dsp::modulation::ids::modulationConnectionsID.toString());
+
+			for (const auto& child : node.children)
+				collectStateTypes(child, types);
+		}
+
 		static void initAPVTSInternal(juce::ValueTree apvtsState, const juce::AudioProcessorParameterGroup& group)
 		{
 			auto vt_ = apvtsState.getOrCreateChildWithName(group.getID(), nullptr);

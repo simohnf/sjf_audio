@@ -270,122 +270,126 @@ class PresetManager
     	}
 
 
-    	static bool presetChanged(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::String& presetName, const juce::String& extension = getDefaultExtension())
-    	{
-    		jassert(MessageManager::existsAndIsLockedByCurrentThread());
-    		jassert(extension.startsWith ("."));
+		/** Loads the preset from file, see the overload below. */
+		static bool presetChanged(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::String& presetName, const juce::String& extension = getDefaultExtension())
+		{
+			jassert(extension.startsWith ("."));
 
-    		const auto folderName = getGroupNameWithNoSpaces(group);
-    		auto presetFile = getProjectWriteableRoot().getChildFile(folderName).getChildFile(presetName + extension);
+			const auto folderName = getGroupNameWithNoSpaces(group);
+			auto presetFile = getProjectWriteableRoot().getChildFile(folderName).getChildFile(presetName + extension);
 
-    		if (presetFile.existsAsFile())
-    		{
-    			auto vt = loadFromFile(presetFile);
-    			if (vt.isValid())
-    			{
-    				const auto groupID = group.getID();
-    				const auto parentID = groupID.upToFirstOccurrenceOf(helpers::ParameterFactory::getIDWithoutParentPrefix(group), false, true);
-    				auto count = size_t{0};
-    				struct RecursePresetTree
-    				{
-    					static bool check(const juce::AudioProcessorValueTreeState& apvts, const juce::ValueTree vt, const juce::String& parentId, size_t& count)
-    					{
-    						auto xml = vt.toXmlString();
-    						auto vtType = vt.getType().toString();
-    						auto groupId = (parentId == preset_manager::strings::PluginNameNoSpaces ? "" : parentId)+  vtType ;
-    						if (vt.hasProperty(preset_manager::ids::value))
-    						{
-    							auto param = apvts.getParameter(groupId);
-    							if (!param || !juce::approximatelyEqual(param->convertFrom0to1(param->getValue()), static_cast<float>(vt.getProperty(preset_manager::ids::value))))
-    								return false;
-    							count ++;
-    						}
-    						else
-    						{
-    							for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
-    							{
-    								auto propName = vt.getPropertyName(static_cast<int>(i));
-    								auto paramID = groupId + propName;
-    								if (apvts.state.getProperty(paramID))
-    								{
-    									if (apvts.state.getProperty(paramID) != vt.getProperty(propName))
-    										return false;
-    									count ++;
-    								}
-    								else if (auto child = apvts.state.getChildWithName(groupId); child.isValid())
-    								{
-    									if (auto prop = child.getPropertyPointer(propName))
-    									{
-    										if (*prop != vt.getProperty(propName))
-    											return false;
-    										count ++;
-    									}
-    									else
-    									{
-    										return false;
-    									}
-    								}
-    							}
-    						}
+			if (presetFile.existsAsFile())
+				return presetChanged(apvts, group, loadFromFile(presetFile));
 
+			jassertfalse;
+			return false;
+		}
 
-    						for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
-    						{
-    							if (!check(apvts, vt.getChild(static_cast<int>(i)), groupId, count))
-    								return false;
-    						}
-    						return true;
-    					}
-    				};
+		/** Whether the current state differs from the preset. Returns false if the preset isn't valid. */
+		static bool presetChanged(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& vt)
+		{
+			jassert(juce::MessageManager::existsAndIsLockedByCurrentThread());
 
-    				if (!RecursePresetTree::check(apvts, vt, parentID, count))
-    					return true; // we hit a change
+			if (!vt.isValid())
+			{
+				jassertfalse;
+				return false;
+			}
 
-    				auto apvtsCount = static_cast<size_t>(group.getParameters(true).size());
-    				for ( auto i = 0ul; i < static_cast<size_t>(apvts.state.getNumChildren()); ++i)
-    				{
-    					auto apvtsChild = apvts.state.getChild(static_cast<int>(i));
+			const auto groupID = group.getID();
+			const auto parentID = groupID.upToFirstOccurrenceOf(helpers::ParameterFactory::getIDWithoutParentPrefix(group), false, true);
+			auto count = size_t{0};
+			struct RecursePresetTree
+			{
+				static bool check(const juce::AudioProcessorValueTreeState& apvts, const juce::ValueTree vt, const juce::String& parentId, size_t& count, const bool isTopLevel)
+				{
+					auto xml = vt.toXmlString();
+					auto vtType = vt.getType().toString();
+					auto groupId = (parentId == preset_manager::strings::PluginNameNoSpaces ? "" : parentId)+  vtType ;
+					if (vt.hasProperty(preset_manager::ids::value))
+					{
+						auto param = apvts.getParameter(groupId);
+						if (!param || !juce::approximatelyEqual(param->convertFrom0to1(param->getValue()), static_cast<float>(vt.getProperty(preset_manager::ids::value))))
+							return false;
+						count ++;
+					}
+					else
+					{
+						// the top level tree of a whole plugin preset has no matching state tree
+						if (!isTopLevel && !apvts.state.getChildWithName(groupId).isValid())
+							return false;
 
-    					if (apvtsChild.getType() == preset_manager::ids::param)
-    					{
-    						continue;
-    					}
-    					if (apvtsChild.isValid() && apvtsChild.getType().toString().startsWith(groupID))
+						for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
 						{
-							struct RecurseAPVTSTree
+							auto propName = vt.getPropertyName(static_cast<int>(i));
+							auto paramID = groupId + propName;
+							if (apvts.state.getProperty(paramID))
 							{
-								static void check(const ValueTree vt, size_t& count)
+								if (apvts.state.getProperty(paramID) != vt.getProperty(propName))
+									return false;
+								count ++;
+							}
+							else if (auto child = apvts.state.getChildWithName(groupId); child.isValid())
+							{
+								if (auto prop = child.getPropertyPointer(propName))
 								{
-									if (!vt.isValid())
-										return;
-
-									for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
-										count ++;
-
-									for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
-										check(vt.getChild(static_cast<int>(i)), count);
+									if (*prop != vt.getProperty(propName))
+										return false;
+									count ++;
 								}
-							};
-
-							RecurseAPVTSTree::check(apvtsChild, apvtsCount);
+								else
+								{
+									return false;
+								}
+							}
 						}
-    				}
+					}
 
-    				return count != apvtsCount;
-    			}
-    			else
-    			{
-    				jassertfalse;
-    			}
-    		}
-    		else
-    		{
-    			jassertfalse;
-    		}
 
-    		return false;
+					for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
+					{
+						if (!check(apvts, vt.getChild(static_cast<int>(i)), groupId, count, false))
+							return false;
+					}
+					return true;
+				}
+			};
 
-    	}
+			if (!RecursePresetTree::check(apvts, vt, parentID, count, true))
+				return true; // we hit a change
+
+			auto apvtsCount = static_cast<size_t>(group.getParameters(true).size());
+			for ( auto i = 0ul; i < static_cast<size_t>(apvts.state.getNumChildren()); ++i)
+			{
+				auto apvtsChild = apvts.state.getChild(static_cast<int>(i));
+
+				if (apvtsChild.getType() == preset_manager::ids::param)
+				{
+					continue;
+				}
+				if (apvtsChild.isValid() && apvtsChild.getType().toString().startsWith(groupID))
+				{
+					struct RecurseAPVTSTree
+					{
+						static void check(const ValueTree vt, size_t& count)
+						{
+							if (!vt.isValid())
+								return;
+
+							for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
+								count ++;
+
+							for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
+								check(vt.getChild(static_cast<int>(i)), count);
+						}
+					};
+
+					RecurseAPVTSTree::check(apvtsChild, apvtsCount);
+				}
+			}
+
+			return count != apvtsCount;
+		}
 
     private:
 		/** Removes the children of a saved state which the current layout doesn't use, e.g. those left over from an older

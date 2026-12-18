@@ -259,7 +259,12 @@ private:
 			return;
 
 		if (helpers::PresetManager::presetChanged(apvtsProvider->getAPVTS(), parameters, name))
+		{
+			if (!getText().endsWith("*")) // only when the * first appears, DBG does nothing in release builds
+				DBG(helpers::PresetManager::describeDifferences(apvtsProvider->getAPVTS(), parameters, name));
+
 			name += "*";
+		}
 
 		if (getText() != name)
 			setText(name);

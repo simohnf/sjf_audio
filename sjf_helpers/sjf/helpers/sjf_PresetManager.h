@@ -275,8 +275,7 @@ class PresetManager
 		{
 			jassert(extension.startsWith ("."));
 
-			const auto folderName = getGroupNameWithNoSpaces(group);
-			auto presetFile = getProjectWriteableRoot().getChildFile(folderName).getChildFile(presetName + extension);
+			const auto presetFile = getPresetFile(group, presetName, extension);
 
 			if (presetFile.existsAsFile())
 				return presetChanged(apvts, group, loadFromFile(presetFile));
@@ -286,105 +285,189 @@ class PresetManager
 		}
 
 		/** Whether the current state differs from the preset. Returns false if the preset isn't valid. */
-		static bool presetChanged(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& vt)
+		static bool presetChanged(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& preset)
 		{
-			jassert(juce::MessageManager::existsAndIsLockedByCurrentThread());
+			return !findDifferences(apvts, group, preset, true).empty();
+		}
 
-			if (!vt.isValid())
+		/** Something which the preset and the current state don't agree on. A value is void if that side doesn't have it. */
+		struct PresetDifference
+		{
+			juce::String path;         ///< the ID of the parameter or group
+			juce::Identifier property; ///< null if the difference is the parameter or group itself
+			juce::var presetValue, stateValue;
+		};
+
+		/** Everything which makes presetChanged() return true. Meant for debugging. */
+		static std::vector<PresetDifference> getPresetDifferences(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& preset)
+		{
+			return findDifferences(apvts, group, preset, false);
+		}
+
+		/** Loads the preset from file, see the overload above. */
+		static std::vector<PresetDifference> getPresetDifferences(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::String& presetName, const juce::String& extension = getDefaultExtension())
+		{
+			return getPresetDifferences(apvts, group, loadFromFile(getPresetFile(group, presetName, extension)));
+		}
+
+		/** The differences from getPresetDifferences(), one per line. */
+		static juce::String describeDifferences(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& preset)
+		{
+			const auto describe = [](const juce::var& v){ return v.isVoid() ? juce::String{"<none>"} : v.toString(); };
+
+			juce::String ret;
+			for (const auto& d : getPresetDifferences(apvts, group, preset))
 			{
-				jassertfalse;
-				return false;
+				ret << d.path;
+				if (d.property.isValid())
+					ret << "." << d.property.toString();
+				ret << ": preset = " << describe(d.presetValue) << ", state = " << describe(d.stateValue) << juce::newLine;
 			}
+			return ret;
+		}
 
-			const auto groupID = group.getID();
-			const auto parentID = group.getParent() != nullptr ? group.getParent()->getID() : juce::String{};
-			auto count = size_t{0};
-			struct RecursePresetTree
-			{
-				static bool check(const juce::AudioProcessorValueTreeState& apvts, const juce::ValueTree vt, const juce::String& parentId, size_t& count, const bool isTopLevel)
-				{
-					auto xml = vt.toXmlString();
-					auto vtType = vt.getType().toString();
-					auto groupId = (parentId == preset_manager::strings::PluginNameNoSpaces ? "" : parentId)+  vtType ;
-					if (vt.hasProperty(preset_manager::ids::value))
-					{
-						auto param = apvts.getParameter(groupId);
-						if (!param || !juce::approximatelyEqual(param->convertFrom0to1(param->getValue()), static_cast<float>(vt.getProperty(preset_manager::ids::value))))
-							return false;
-						count ++;
-					}
-					else
-					{
-						// the top level tree of a whole plugin preset has no matching state tree
-						if (!isTopLevel && !apvts.state.getChildWithName(groupId).isValid())
-							return false;
-
-						for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
-						{
-							auto propName = vt.getPropertyName(static_cast<int>(i));
-							if (auto child = apvts.state.getChildWithName(groupId); child.isValid())
-							{
-								if (auto prop = child.getPropertyPointer(propName))
-								{
-									if (*prop != vt.getProperty(propName))
-										return false;
-									count ++;
-								}
-								else
-								{
-									return false;
-								}
-							}
-						}
-					}
-
-
-					for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
-					{
-						if (!check(apvts, vt.getChild(static_cast<int>(i)), groupId, count, false))
-							return false;
-					}
-					return true;
-				}
-			};
-
-			if (!RecursePresetTree::check(apvts, vt, parentID, count, true))
-				return true; // we hit a change
-
-			auto apvtsCount = static_cast<size_t>(group.getParameters(true).size());
-			for ( auto i = 0ul; i < static_cast<size_t>(apvts.state.getNumChildren()); ++i)
-			{
-				auto apvtsChild = apvts.state.getChild(static_cast<int>(i));
-
-				if (apvtsChild.getType() == preset_manager::ids::param)
-				{
-					continue;
-				}
-				if (apvtsChild.isValid() && apvtsChild.getType().toString().startsWith(groupID))
-				{
-					struct RecurseAPVTSTree
-					{
-						static void check(const ValueTree vt, size_t& count)
-						{
-							if (!vt.isValid())
-								return;
-
-							for (auto i = 0ul; i < static_cast<size_t>(vt.getNumProperties()); ++i)
-								count ++;
-
-							for (auto i = 0ul; i < static_cast<size_t>(vt.getNumChildren()); ++i)
-								check(vt.getChild(static_cast<int>(i)), count);
-						}
-					};
-
-					RecurseAPVTSTree::check(apvtsChild, apvtsCount);
-				}
-			}
-
-			return count != apvtsCount;
+		/** Loads the preset from file, see the overload above. */
+		static juce::String describeDifferences(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::String& presetName, const juce::String& extension = getDefaultExtension())
+		{
+			return describeDifferences(apvts, group, loadFromFile(getPresetFile(group, presetName, extension)));
 		}
 
     private:
+		static juce::File getPresetFile(const juce::AudioProcessorParameterGroup& group, const juce::String& presetName, const juce::String& extension)
+		{
+			return getProjectWriteableRoot().getChildFile(getGroupNameWithNoSpaces(group)).getChildFile(presetName + extension);
+		}
+
+		struct Comparison
+		{
+			const juce::AudioProcessorValueTreeState& apvts;
+			const bool returnOnFirstDifference;
+			std::vector<PresetDifference> differences{};
+			juce::StringArray matched{}; ///< everything found on both sides, whether or not the values agree
+
+			[[nodiscard]] bool done() const { return returnOnFirstDifference && !differences.empty(); }
+		};
+
+		static std::vector<PresetDifference> findDifferences(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group, const juce::ValueTree& preset, const bool returnOnFirstDifference)
+		{
+			jassert(juce::MessageManager::existsAndIsLockedByCurrentThread());
+
+			if (!preset.isValid())
+			{
+				jassertfalse;
+				return {};
+			}
+
+			Comparison comparison{apvts, returnOnFirstDifference};
+
+			// 1. walk the preset: finds different values, and things which only the preset has
+			const auto parentID = group.getParent() != nullptr ? group.getParent()->getID() : juce::String{};
+			comparePresetTree(comparison, preset, parentID, true);
+			if (comparison.done())
+				return comparison.differences;
+
+			// 2. does the state have anything which the preset didn't?
+			const auto stateItems = getStateItems(apvts, group);
+			if (comparison.matched.size() == static_cast<int>(stateItems.size()))
+				return comparison.differences;
+
+			// 3. only now work out what those things are
+			if (!returnOnFirstDifference)
+			{
+				for (const auto& item : stateItems)
+				{
+					if (!comparison.matched.contains(getKey(item.path, item.property)))
+						comparison.differences.push_back(item);
+				}
+			}
+
+			if (comparison.differences.empty()) // the counts differ, so there must be a difference
+				comparison.differences.push_back({group.getID(), {}, {}, {}});
+
+			return comparison.differences;
+		}
+
+		static juce::String getKey(const juce::String& path, const juce::Identifier& property)
+		{
+			return property.isValid() ? path + "." + property.toString() : path;
+		}
+
+		static void comparePresetTree(Comparison& comparison, const juce::ValueTree& vt, const juce::String& parentId, const bool isTopLevel)
+		{
+			const auto groupId = (parentId == preset_manager::strings::PluginNameNoSpaces ? "" : parentId) + vt.getType().toString();
+
+			if (vt.hasProperty(preset_manager::ids::value))
+			{
+				const auto presetValue = vt.getProperty(preset_manager::ids::value);
+				if (const auto param = comparison.apvts.getParameter(groupId))
+				{
+					comparison.matched.add(getKey(groupId, {}));
+					const auto value = param->convertFrom0to1(param->getValue());
+					if (!juce::approximatelyEqual(value, static_cast<float>(presetValue)))
+						comparison.differences.push_back({groupId, {}, presetValue, value});
+				}
+				else
+				{
+					comparison.differences.push_back({groupId, {}, presetValue, {}});
+				}
+			}
+			else
+			{
+				const auto stateTree = comparison.apvts.state.getChildWithName(groupId);
+
+				// the top level tree of a whole plugin preset has no matching state tree
+				if (!isTopLevel && !stateTree.isValid())
+					comparison.differences.push_back({groupId, {}, "group", {}});
+
+				for (auto i = 0; i < vt.getNumProperties() && stateTree.isValid() && !comparison.done(); ++i)
+				{
+					const auto name = vt.getPropertyName(i);
+					if (const auto current = stateTree.getPropertyPointer(name))
+					{
+						comparison.matched.add(getKey(groupId, name));
+						if (*current != vt.getProperty(name))
+							comparison.differences.push_back({groupId, name, vt.getProperty(name), *current});
+					}
+					else
+					{
+						comparison.differences.push_back({groupId, name, vt.getProperty(name), {}});
+					}
+				}
+			}
+
+			for (auto i = 0; i < vt.getNumChildren() && !comparison.done(); ++i)
+				comparePresetTree(comparison, vt.getChild(i), groupId, false);
+		}
+
+		/** Everything in the current state which a preset for this group should contain. */
+		static std::vector<PresetDifference> getStateItems(const juce::AudioProcessorValueTreeState& apvts, const juce::AudioProcessorParameterGroup& group)
+		{
+			std::vector<PresetDifference> items;
+
+			for (auto* parameter : group.getParameters(true))
+			{
+				if (const auto ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter))
+					items.push_back({ranged->getParameterID(), {}, {}, ranged->convertFrom0to1(ranged->getValue())});
+			}
+
+			for (const auto& child : apvts.state)
+			{
+				if (child.getType() != preset_manager::ids::param && child.getType().toString().startsWith(group.getID()))
+					addStateProperties(items, child, child.getType().toString());
+			}
+
+			return items;
+		}
+
+		static void addStateProperties(std::vector<PresetDifference>& items, const juce::ValueTree& vt, const juce::String& path)
+		{
+			for (auto i = 0; i < vt.getNumProperties(); ++i)
+				items.push_back({path, vt.getPropertyName(i), {}, vt.getProperty(vt.getPropertyName(i))});
+
+			for (const auto& child : vt)
+				addStateProperties(items, child, path + "/" + child.getType().toString());
+		}
+
 		/** Removes the children of a saved state which the current layout doesn't use, e.g. those left over from an older
 		 *  version of the plugin. They can't be saved in a preset, so presetChanged() would always report a change.
 		 *  Does nothing without metadata. Any new type of state tree needs adding to collectStateTypes(). */

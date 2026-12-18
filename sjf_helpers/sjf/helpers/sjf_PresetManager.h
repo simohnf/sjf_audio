@@ -94,7 +94,10 @@ class PresetManager
             		afterSave(preset);
 
                 auto presetFile = targetDir.getChildFile(presetName + extension);
-                saveToFile(preset, presetFile);
+                if (presetFile.getParentDirectory().createDirectory()) // the name may include folders, e.g. "Bass/HardBass"
+                    saveToFile(preset, presetFile);
+                else
+                    jassertfalse;
             }
             else
             {
@@ -130,7 +133,7 @@ class PresetManager
         {
             juce::PopupMenu m;
 
-            auto itemId = populatePresetPopupMenu(1, m, group, extension, afterLoad);
+            auto itemId = populatePresetPopupMenu(1, m, group, getProjectWriteableRoot().getChildFile(getGroupNameWithNoSpaces(group)), {}, extension, afterLoad);
             m.addSeparator();
             auto save = juce::PopupMenu::Item();
             save.itemID = itemId;
@@ -543,37 +546,40 @@ class PresetManager
         }
 
 
-        static int populatePresetPopupMenu(int startId, juce::PopupMenu& m, const juce::AudioProcessorParameterGroup& group, const juce::String& extension, const AfterLoadCallback& afterLoad)
+        /** Adds the presets in dir, with a submenu for each folder. relativePath is that of dir within the group's folder. */
+        static int populatePresetPopupMenu(int startId, juce::PopupMenu& m, const juce::AudioProcessorParameterGroup& group, const juce::File& dir, const juce::String& relativePath, const juce::String& extension, const AfterLoadCallback& afterLoad)
         {
-            auto id = getGroupNameWithNoSpaces(group);
-            auto dir = getProjectWriteableRoot().getChildFile(id);
-            if (dir.isDirectory())
+            if (!dir.isDirectory())
+                return startId;
+
+            const auto findFiles = juce::File::TypesOfFileToFind::findFiles | juce::File::TypesOfFileToFind::ignoreHiddenFiles;
+            for (const auto& file : dir.findChildFiles(findFiles, false, "*"+extension, juce::File::FollowSymlinks::noCycles))
             {
-                auto whatToLookFor = juce::File::TypesOfFileToFind::findFiles | juce::File::TypesOfFileToFind::ignoreHiddenFiles;
-                auto arr = dir.findChildFiles(whatToLookFor, false, "*"+extension, juce::File::FollowSymlinks::noCycles);
-                for (const auto& file : arr)
-                {
-                    auto item = juce::PopupMenu::Item();
-                    item.action = [&, name = file.getFileNameWithoutExtension(), e = extension, al = afterLoad](){
-                        loadPreset(group, name, e, al);
-                    };
-                    item.itemID = startId;
-                    item.text = file.getFileNameWithoutExtension();
-                    item.isTicked = false;
-                    item.isEnabled = true;
-                    m.addItem(item);
+                // the path is part of the name, as the ComboBox takes its text from the item
+                const auto name = relativePath + file.getFileNameWithoutExtension();
 
-                    startId++;
+                auto item = juce::PopupMenu::Item();
+                item.action = [&, name, e = extension, al = afterLoad](){
+                    loadPreset(group, name, e, al);
+                };
+                item.itemID = startId;
+                item.text = name;
+                item.isTicked = false;
+                item.isEnabled = true;
+                m.addItem(item);
 
-                }
-
-                for ( const auto& subDir : dir.findChildFiles(juce::File::TypesOfFileToFind::findDirectories, false, "*"+extension, juce::File::FollowSymlinks::noCycles))
-                {
-                    auto subMenu = juce::PopupMenu();
-                    startId = populatePresetPopupMenu(startId, subMenu, group, extension, afterLoad);
-                    m.addSubMenu(subDir.getFileName(), subMenu);
-                }
+                startId++;
             }
+
+            const auto findFolders = juce::File::TypesOfFileToFind::findDirectories | juce::File::TypesOfFileToFind::ignoreHiddenFiles;
+            for (const auto& subDir : dir.findChildFiles(findFolders, false, "*", juce::File::FollowSymlinks::noCycles))
+            {
+                juce::PopupMenu subMenu;
+                startId = populatePresetPopupMenu(startId, subMenu, group, subDir, relativePath + subDir.getFileName() + "/", extension, afterLoad);
+                if (subMenu.getNumItems() > 0)
+                    m.addSubMenu(subDir.getFileName(), subMenu);
+            }
+
             return startId;
         }
     };

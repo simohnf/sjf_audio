@@ -15,6 +15,7 @@
 #include <sjf/helpers/sjf_OptionalCalls.h>
 #include <sjf/helpers/sjf_SPSCTripleBuffer.h>
 #include <sjf/helpers/sjf_ProcessorSequenceConfigs.h>
+#include <sjf/helpers/sjf_StateIds.h>
 
 #include <sjf/helpers/sjf_AsyncCallbackInvoker.h>
 
@@ -22,11 +23,6 @@ namespace sjf::helpers
 {
 namespace dynamic_processor_sequence
 {
-	namespace ids
-	{
-		static const Identifier sequenceTreeId{"Sequence"};
-		static const Identifier sequencePropertyId{"Seq"};
-	}
 	// Sentinel value indicating an unused/empty slot in the sequence
 	static constexpr size_t InactiveSlot = std::numeric_limits<int>::max();
 }

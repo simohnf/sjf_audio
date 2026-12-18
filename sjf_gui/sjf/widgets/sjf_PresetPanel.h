@@ -197,7 +197,6 @@ private:
 
 	void valueTreePropertyChanged (ValueTree& vt, const Identifier& property) override
 	{
-		const static auto idID = juce::Identifier("id");
 		if (vt == paramVT)
 		{
 			if (property == helpers::preset_manager::ids::presetNameId)
@@ -212,7 +211,7 @@ private:
 		else if (apvtsProvider)
 		{
 			auto forThisGroup = vt.getType().toString().startsWith(parameters.getID());
-			forThisGroup = forThisGroup | (vt.hasProperty(idID) && vt.getProperty(idID).toString().startsWith(parameters.getID()));
+			forThisGroup = forThisGroup | (vt.hasProperty(helpers::preset_manager::ids::idId) && vt.getProperty(helpers::preset_manager::ids::idId).toString().startsWith(parameters.getID()));
 			if (!forThisGroup)
 				return;
 

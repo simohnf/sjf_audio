@@ -15,16 +15,9 @@
 
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
+#include <sjf/helpers/sjf_StateIds.h>
 namespace sjf::helpers
 {
-    namespace preset_manager::ids
-    {
-        const static juce::Identifier idId{"id"};
-        const static juce::Identifier presetNameId{"preset"};
-        const static juce::Identifier value{"value"};
-        const static juce::Identifier param{"Param"};
-    }
-
 	namespace preset_manager::strings
     {
     	const static juce::String savePreset = "Save Preset";
@@ -349,10 +342,9 @@ class PresetManager
     				auto apvtsCount = static_cast<size_t>(group.getParameters(true).size());
     				for ( auto i = 0ul; i < static_cast<size_t>(apvts.state.getNumChildren()); ++i)
     				{
-    					static const auto ParamID = juce::Identifier("PARAM");
     					auto apvtsChild = apvts.state.getChild(static_cast<int>(i));
 
-    					if (apvtsChild.getType() == ParamID)
+    					if (apvtsChild.getType() == preset_manager::ids::param)
     					{
     						continue;
     					}

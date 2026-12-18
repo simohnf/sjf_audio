@@ -15,13 +15,9 @@
 #include <sjf/dsp/sjf_Modulation.h>
 #include <sjf/widgets/sjf_GenericEditor.h>
 #include <sjf/widgets/sjf_ModulationMatrix.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 
 namespace sjf::gui::modulation{
-	namespace ids
-	{
-		const static auto modulatedID = juce::Identifier{"modulated"};
-	}
-
 
 /**
  * @brief Manages GUI component binding, context menus, and visual modulation indicators for modulatable parameters.
@@ -122,7 +118,7 @@ private:
         if (parent == nullptr) return;
 
         // Check if component has a tagged parameter ID
-        juce::String paramID = parent->getProperties().getWithDefault ("parameterID", parent->getComponentID());
+        juce::String paramID = parent->getProperties().getWithDefault (ids::parameterID, parent->getComponentID());
 
         if (paramID.isNotEmpty())
         {

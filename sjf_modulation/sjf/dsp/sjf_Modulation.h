@@ -15,6 +15,7 @@
 #include <sjf/helpers/sjf_ParameterFactory.h>
 #include <sjf/helpers/sjf_ProcessorSequence.h>
 #include <sjf/helpers/sjf_SPSCTripleBuffer.h>
+#include <sjf/helpers/sjf_StateIds.h>
 #include <sjf/helpers/sjf_AsyncCallbackInvoker.h>
 
 namespace sjf::gui::modulation
@@ -24,16 +25,6 @@ namespace sjf::gui::modulation
 }
 
 namespace sjf::dsp::modulation{
-	namespace ids
-	{
-		const static auto modulationConnectionsID = juce::Identifier("ModulationConnections");
-		const static auto connectionID = juce::Identifier("Connection");
-		const static auto modulatorID = juce::Identifier("Modulator");
-		const static auto modulatableID = juce::Identifier("Modulatable");
-		const static auto depthID = juce::Identifier("Depth");
-		const static auto seperator1 = juce::String{"|"};
-		const static auto seperator2 = juce::String{"/"};
-	}
 
 	/**
 	 * @brief Abstract base class representing a single modulation source.
@@ -409,7 +400,7 @@ namespace sjf::dsp::modulation{
 				ret.add(connection.source->getModulatorID());
 				ret.add(dynamic_cast<RangedAudioParameter*>(connection.target)->paramID);
 				ret.add(juce::String(connection.depth));
-				ret.add(juce::String(connection.bipolar ? "Bipolar" : "Unipolar"));
+				ret.add(connection.bipolar ? ids::bipolar : ids::unipolar);
 
 				return ret.joinIntoString(ids::seperator1);
 			}
@@ -444,7 +435,7 @@ namespace sjf::dsp::modulation{
 			result.target = dynamic_cast<Modulatable*>(apvts->getParameter(arr[1]));
 			result.depth = arr[2].getFloatValue();
 
-			result.bipolar = arr.size() < 4 ? true : arr[3]=="Bipolar";
+			result.bipolar = arr.size() < 4 ? true : arr[3]==ids::bipolar;
 
 			if (!result.target)
 			{

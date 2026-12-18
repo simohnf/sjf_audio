@@ -13,6 +13,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 #include <sjf/helpers/sjf_OptionalCalls.h>
 #include <sjf/helpers/sjf_Passthrough.h>
 #include <sjf/processors/sjf_CrossoverFilter.h>
@@ -443,7 +444,7 @@ public:
     	for (auto i = 0ul; i < processors.size(); i++)
     	{
     		auto& processor = processors[i];
-    		auto processorFactory = processor.createParameters(factoryID + "B" + juce::String{i+1}, factoryName + " Band " + juce::String{i+1});
+    		auto processorFactory = processor.createParameters(factoryID + multiband::strings::bandIdPrefix + juce::String{i+1}, factoryName + " " + multiband::strings::bandName + " " + juce::String{i+1});
 
     		factory->addChildFactory (std::move(processorFactory));
     	}

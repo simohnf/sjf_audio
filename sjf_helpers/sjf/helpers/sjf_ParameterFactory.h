@@ -13,6 +13,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_Parameters.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 #include "sjf_HelperFunctions.h"
 #if __has_include("VersionHints.h")
 	#include "VersionHints.h"
@@ -111,10 +112,10 @@ public:
 			{
 				auto id = ParameterFactory::getIDWithoutParentPrefix(*childGroup);
 				auto name = ParameterFactory::getNameWithoutParentPrefix(*childGroup);
-				if (id.startsWith("B") && name.startsWith("Band"))
+				if (id.startsWith(multiband::strings::bandIdPrefix) && name.startsWith(multiband::strings::bandName))
 				{
-					id   = id.substring(1);
-					name = name.substring(4).removeCharacters(" ");
+					id   = id.substring(multiband::strings::bandIdPrefix.length());
+					name = name.substring(multiband::strings::bandName.length()).removeCharacters(" ");
 					if (id == name)
 						isMultiBand = true;
 				}

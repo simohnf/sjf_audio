@@ -14,6 +14,7 @@
 #include <JuceHeader.h>
 
 #include <sjf/helpers/sjf_HelperFunctions.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 
 namespace sjf::gui{
 namespace look_and_feel::ids
@@ -22,8 +23,6 @@ namespace look_and_feel::ids
 	{
 		static const juce::Identifier drawText{"drawText"};
 	}
-
-	const static auto modulatedID = juce::Identifier ("modulated");
 
 }
 
@@ -220,7 +219,7 @@ private:
 
 		auto col = [&]()
 		{
-			if (component.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false))
+			if (component.getProperties().getWithDefault(modulation::ids::modulatedID, false))
 			{
 				return getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill).contrasting(0.5f);
 			}
@@ -246,7 +245,7 @@ private:
 	{
 		if (auto parent = slider.getParentComponent())
 		{
-			if (slider.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false))
+			if (slider.getProperties().getWithDefault(modulation::ids::modulatedID, false))
 			{
 				auto colour = getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill);
 				auto colour2 = colour.contrasting(0.5f);
@@ -263,7 +262,7 @@ private:
 		if (style == Slider::LinearBarVertical)
 		{
 			// a number box, drawn like a combo box (see drawComboBox()), its text box shows the value
-			const auto modulated = static_cast<bool>(slider.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false));
+			const auto modulated = static_cast<bool>(slider.getProperties().getWithDefault(modulation::ids::modulatedID, false));
 			const auto background = modulated
 				? getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill).contrasting(0.5f)
 				: slider.findColour(juce::ComboBox::backgroundColourId);
@@ -285,7 +284,7 @@ private:
 		if (auto parent = slider.getParentComponent())
 		{
 			const auto outline = parent->findColour (juce::Slider::rotarySliderOutlineColourId);
-			if (slider.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false))
+			if (slider.getProperties().getWithDefault(modulation::ids::modulatedID, false))
 			{
 				const auto colour = getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill);
 				slider.setColour(juce::Slider::rotarySliderFillColourId, colour.contrasting(0.5f));
@@ -345,7 +344,7 @@ private:
 	{
 		if (auto parent = box.getParentComponent())
 		{
-			if (box.getProperties().getWithDefault(look_and_feel::ids::modulatedID, false))
+			if (box.getProperties().getWithDefault(modulation::ids::modulatedID, false))
 			{
 				auto colour = getCurrentColourScheme().getUIColour(juce::LookAndFeel_V4::ColourScheme::defaultFill).contrasting(0.5f);
 				box.setColour(juce::ComboBox::backgroundColourId, colour);

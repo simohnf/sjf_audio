@@ -14,6 +14,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 
 #include "sjf_AsyncCallbackInvoker.h"
 #include "sjf_OptionalCalls.h"
@@ -107,12 +108,12 @@ public:
 
                 if constexpr (hasBypass)
                 {
-                    auto p = createTrackedParameter (*targetFactory, bypass, "Bypass", "Bypass", defaultBypassState);
+                    auto p = createTrackedParameter (*targetFactory, bypass, bypass_wrapper::strings::bypass, bypass_wrapper::strings::bypass, defaultBypassState);
                 	ParameterFactory::setTooltip(p, "Bypass/activate this processor.");
                 }
             	else if constexpr (hasOnOff)
             	{
-            		auto p = createTrackedParameter (*targetFactory, bypass, "On", "On", defaultOnState, [](const bool x){ return !x;});
+            		auto p = createTrackedParameter (*targetFactory, bypass, bypass_wrapper::strings::on, bypass_wrapper::strings::on, defaultOnState, [](const bool x){ return !x;});
             		ParameterFactory::setTooltip(p, "Turn this processor on/off.");
             	}
                 else
@@ -122,7 +123,7 @@ public:
 
                 if constexpr (hasMute)
                 {
-                    auto p = createTrackedParameter (*targetFactory, mute, "Mute", "Mute", false);
+                    auto p = createTrackedParameter (*targetFactory, mute, bypass_wrapper::strings::mute, bypass_wrapper::strings::mute, false);
                 	ParameterFactory::setTooltip(p, "Mute this processor.");
                 }
                 else
@@ -132,7 +133,7 @@ public:
 
             	if constexpr (hasMix)
             	{
-            		auto p = createTrackedPercentParameter(*targetFactory, mix, "Mix", "Mix", 0.0f, 100.0f, 50.0f, DefaultMixLevel::defaultLevel);
+            		auto p = createTrackedPercentParameter(*targetFactory, mix, bypass_wrapper::strings::mix, bypass_wrapper::strings::mix, 0.0f, 100.0f, 50.0f, DefaultMixLevel::defaultLevel);
             		ParameterFactory::setTooltip(p, "Set the mix of dry/wet signals for this processor (100% means fully wet).");
             	}
             	else
@@ -142,7 +143,7 @@ public:
 
             	if constexpr (hasSolo)
             	{
-            		soloParam = createTrackedParameter (*targetFactory, solo, "Solo", "Solo", false);
+            		soloParam = createTrackedParameter (*targetFactory, solo, bypass_wrapper::strings::solo, bypass_wrapper::strings::solo, false);
             		ParameterFactory::setTooltip(soloParam, "Solo this processor.");
             	}
             }

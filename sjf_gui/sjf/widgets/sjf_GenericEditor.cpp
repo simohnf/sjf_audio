@@ -5,6 +5,7 @@
 #include "sjf_GenericEditor.h"
 #include "sjf_XYPad.h"
 #include <sjf/helpers/sjf_DynamicProcessorSequence.h>
+#include <sjf/helpers/sjf_SharedStrings.h>
 
 namespace sjf::generic_editor
 {
@@ -121,7 +122,7 @@ namespace sjf::generic_editor
 		const std::vector<juce::String>& getBypassWrapperParamNames()
 		{
 			static const std::vector<juce::String> names{
-				"Bypass", "Mute", "On", "Mix", "Solo"
+				sjf::helpers::bypass_wrapper::strings::bypass, sjf::helpers::bypass_wrapper::strings::mute, sjf::helpers::bypass_wrapper::strings::on, sjf::helpers::bypass_wrapper::strings::mix, sjf::helpers::bypass_wrapper::strings::solo
 			};
 
 			return names;
@@ -1528,7 +1529,7 @@ namespace sjf::generic_editor
 				AutoEditor::buildChildEditors();
 				for (auto& child : childEditors)
 				{
-					if (helpers::ParameterFactory::getNameWithoutParentPrefix(child->getParameterGroup()).trim().startsWith("Band"))
+					if (helpers::ParameterFactory::getNameWithoutParentPrefix(child->getParameterGroup()).trim().startsWith(helpers::multiband::strings::bandName))
 					{
 						bandEditors.push_back(child.get());
 					}
@@ -1600,7 +1601,7 @@ namespace sjf::generic_editor
 				auto params = group.getParameters(false);
 				for (const auto& name : getBypassWrapperParamNames())
 				{
-					if ( name == "Mix")
+					if ( name == helpers::bypass_wrapper::strings::mix)
 						continue;
 
 					for (auto param : params)
@@ -1647,22 +1648,22 @@ namespace sjf::generic_editor
 
 				for (const auto& [name, param] : popupMenuParams)
 				{
-					if (name == "Bypass")
+					if (name == helpers::bypass_wrapper::strings::bypass)
 					{
 						label.setColour(juce::Label::textColourId, findColour(juce::Label::textColourId, true).withAlpha(param->getValue() > 0.5f ? 0.25f : 1.0f));
 					}
-					else if (name == "On")
+					else if (name == helpers::bypass_wrapper::strings::on)
 					{
 						label.setColour(juce::Label::textColourId, findColour(juce::Label::textColourId, true).withAlpha(param->getValue() > 0.5f ? 1.0f : 0.25f));
 					}
 
 					if (param->getValue() > 0.5f)
 					{
-						if (name == "Mute")
+						if (name == helpers::bypass_wrapper::strings::mute)
 						{
 
 						}
-						else if (name == "Solo")
+						else if (name == helpers::bypass_wrapper::strings::solo)
 						{
 
 						}

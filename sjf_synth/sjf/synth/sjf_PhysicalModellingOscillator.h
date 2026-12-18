@@ -79,6 +79,7 @@ class PhysicalModellingOscillator
 		void reset()
 		{
 			parameters.reset();
+			readIndex = 0ul; // impulse may have shrunk
 			if (needsClearing)
 			{
 				std::ranges::fill(impulse, 0.0f);
@@ -256,6 +257,8 @@ public:
         parameters.reset();
 
     	setFrequency(frequency > 0.0f ? frequency : 440.0f);
+    	// don't glide from the old delay time, after prepare it may be longer than the delay line
+    	dtSmoother.setCurrentAndTargetValue(delayTime);
     	clearBuffersIfNeeded();
     	damper.reset();
     	impulse.reset();

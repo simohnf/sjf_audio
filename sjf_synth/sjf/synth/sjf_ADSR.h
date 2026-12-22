@@ -82,17 +82,17 @@ class ADSR
 		juce::LinearSmoothedValue<float> smoother;
 	};
 public:
-	enum class Stage{attack, decay, release, idle} stage{Stage::idle};
+	enum class Stage{attack, decay, hold, release, idle} stage{Stage::idle};
 
 	/**
 	 * How the envelope reaches its release stage. Fixed at construction, because it decides which parameters exist.
-	 * noteOff:		standard ADSR, release starts when noteStopped is called
-	 * autoRelease:	one-shot, release starts as soon as the decay stage reaches the sustain level
-	 * none:		ADS only, the envelope holds the sustain level until the owner stops processing it. No release parameter is created
+	 * noteOff:	standard ADSR, the sustain level is held until noteStopped is called, which starts the release
+	 * oneShot:	never receives a note off: after the decay stage reaches the sustain level it is held for the hold time, then released.
+	 * 			A hold parameter is created. When it is at its maximum the hold is infinite: the envelope never releases (until the next noteStarted)
 	 *
-	 * In autoRelease and none modes noteStopped(true) is ignored. noteStopped(false) still stops the envelope immediately.
+	 * In oneShot mode noteStopped(true) is ignored. noteStopped(false) still stops the envelope immediately.
 	 */
-	enum class ReleaseMode{noteOff, autoRelease, none};
+	enum class ReleaseMode{noteOff, oneShot};
 
 	explicit ADSR(const ReleaseMode releaseMode_ = ReleaseMode::noteOff)
 	{
@@ -101,8 +101,12 @@ public:
 
 	struct Parameters : public helpers::AudioParametersBase
 	{
-		FloatState attackTime, decayTime, sustain, releaseTime;
+		/** The hold time parameter (oneShot mode) is infinite at this value */
+		static constexpr float maxHoldMs = 10000.0f;
+
+		FloatState attackTime, decayTime, sustain, releaseTime, holdTime;
 		ReleaseMode releaseMode{ReleaseMode::noteOff};
+
 		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
 		{
 			auto factory = helpers::ParameterFactory::create (factoryID, factoryName, false, false);
@@ -110,8 +114,13 @@ public:
 			createTrackedTimeParameter(*factory, attackTime, "Att", "Attack", 0.0f, 2000.0f, 100.0f, 1.0f, timeMapping);
 			createTrackedTimeParameter(*factory, decayTime, "Dec", "Decay", 0.0f, 2000.0f, 100.0f, 100.0f, timeMapping);
 			createTrackedPercentParameter(*factory, sustain, "Sus", "Sustain");
-			if (releaseMode != ReleaseMode::none)
-				createTrackedTimeParameter(*factory, releaseTime, "Rel", "Release", 0.0f, 2000.0f, 100.0f, 100.0f, timeMapping);
+			juce::RangedAudioParameter* hold = nullptr;
+			if (releaseMode == ReleaseMode::oneShot)
+				hold = createTrackedTimeParameter(*factory, holdTime, "Hold", "Hold", 0.0f, maxHoldMs, 500.0f, 0.0f, timeMapping,
+										   helpers::ParameterHelpers::withInfinityAtMax(juce::AudioParameterFloatAttributes{}.withLabel("ms"), maxHoldMs));
+			auto* release = createTrackedTimeParameter(*factory, releaseTime, "Rel", "Release", 0.0f, 2000.0f, 100.0f, 100.0f, timeMapping);
+			if (hold != nullptr) // an infinite hold never reaches the release
+				helpers::conditional_parameters::addCondition(*factory, release->getParameterID(), hold->getParameterID(), false, 0.999999f);
 
 			return factory;
 		}
@@ -213,8 +222,10 @@ private:
 	void dispatchSmoothing(const Context& context)
 	{
 		auto getNumSamples = [this](const size_t samplesRemaining){
-			// decay only ends on its own in autoRelease mode, so only then must the block be split at the end of its ramp
-			const auto stageIsOpenEnded = stage == Stage::idle || (stage == Stage::decay && parameters.releaseMode != ReleaseMode::autoRelease);
+			// idle has no ramp, and a noteOff envelope holds the sustain level until its note off (note offs never fall inside a block):
+			// those fill the rest of the block. Any other stage that has no next stage (an infinite hold) enters itself again in updateStage
+			const auto stageIsOpenEnded = stage == Stage::idle
+										|| (stage == Stage::decay && parameters.releaseMode == ReleaseMode::noteOff);
 			return stageIsOpenEnded ? samplesRemaining : juce::jmin(samplesRemaining, smoother.getRemainingSamples());
 		};
 
@@ -237,6 +248,9 @@ private:
 					break;
 				case Stage::decay:
 					processInternal<TickSmoothers, Stage::decay>(subContext);
+					break;
+				case Stage::hold:
+					processInternal<TickSmoothers, Stage::hold>(subContext);
 					break;
 				case Stage::release:
 					processInternal<TickSmoothers, Stage::release>(subContext);
@@ -286,6 +300,11 @@ private:
 		{
 			smoother.updateStepsAndTarget(static_cast<size_t>(parameters.decayTime.currentValue), parameters.sustain.currentValue);
 		}
+		else if constexpr (stage_ == Stage::hold)
+		{
+			// a ramp from the sustain level to the sustain level: the level holds, and the smoother still counts the steps
+			smoother.updateStepsAndTarget(static_cast<size_t>(parameters.holdTime.currentValue), parameters.sustain.currentValue);
+		}
 		else if constexpr (stage_ == Stage::release)
 		{
 			smoother.updateStepsAndTarget(static_cast<size_t>(parameters.releaseTime.currentValue), 0.0f);
@@ -305,12 +324,20 @@ private:
 	{
 		if (!smoother.smoother.isSmoothing())
 		{
-			if (stage == Stage::decay && parameters.releaseMode == ReleaseMode::autoRelease)
+			if (stage == Stage::decay && parameters.releaseMode == ReleaseMode::oneShot)
 			{
 				// the ramp can be finished while samples remain when the sustain level equals the peak: hold for the decay time
 				if (smoother.getRemainingSamples() > 0)
 					return;
-				stage = Stage::release;
+				stage = Stage::hold;
+			}
+			else if (stage == Stage::hold)
+			{
+				if (smoother.getRemainingSamples() > 0)
+					return;
+				// a hold time at its maximum (in samples here) is infinite: the hold is entered again
+				const auto goToRelease = parameters.holdTime.currentValue < Parameters::maxHoldMs * 0.001f * static_cast<float>(spec.sampleRate) * 0.99999f;
+				stage = goToRelease ? Stage::release : Stage::hold;
 			}
 			else
 			{
@@ -326,6 +353,9 @@ private:
 					break;
 				case Stage::decay:
 					updateSmoother<Stage::decay>();
+					break;
+				case Stage::hold:
+					updateSmoother<Stage::hold>();
 					break;
 				case Stage::release:
 					updateSmoother<Stage::release>();

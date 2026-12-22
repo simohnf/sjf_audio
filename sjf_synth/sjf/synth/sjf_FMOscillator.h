@@ -30,8 +30,8 @@ namespace sjf::synth{
  * 				index produces the same spectrum as in phase mode (for a single sine modulator)
  *
  * Index is the peak phase deviation in radians, scaled by the modulator's envelope.
- * Modulator envelopes are ADSR::ReleaseMode::autoRelease: they never receive a note off, so they release on their own
- * once the decay stage reaches the sustain level.
+ * Modulator envelopes are ADSR::ReleaseMode::oneShot: they never receive a note off, so they release on their own
+ * once the decay stage reaches the sustain level and the hold time has passed (hold at its maximum: never).
  */
 class FMOscillator
 {
@@ -313,7 +313,7 @@ private:
 		}
 	}
 
-	std::array<ADSR, NumModulators> envelopes{ADSR{ADSR::ReleaseMode::autoRelease}, ADSR{ADSR::ReleaseMode::autoRelease}};
+	std::array<ADSR, NumModulators> envelopes{ADSR{ADSR::ReleaseMode::oneShot}, ADSR{ADSR::ReleaseMode::oneShot}};
 	std::array<float, NumModulators> modPhases{};
 	float carrierPhase{0.0f};
 

@@ -134,7 +134,10 @@ public:
 	void noteStarted()
     {
     	for ( auto i = 0ul; i < NumOscillators; i++ )
-    		oscillatorSlots[i].getProcessor().getProcessor().getProcessor().noteStarted();
+    	{
+    		if (!oscillatorSlots[i].parameters.bypass.currentValue)
+				oscillatorSlots[i].getProcessor().getProcessor().getProcessor().noteStarted();
+    	}
     }
 
 private:

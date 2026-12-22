@@ -216,7 +216,8 @@ private:
 		{
 			if constexpr( Index < Processor::NumProcessors)
 			{
-				processor.template get<Index>().setFrequency(frequency_);
+				if (processor.parameters.selectedProcessor.getParameterValue() == Index)
+					processor.template get<Index>().setFrequency(frequency_);
 				dispatchSetFrequency<Index+1>(processor, frequency_);
 			}
 		}
@@ -242,7 +243,8 @@ private:
 		{
 			if constexpr( Index < Processor::NumProcessors)
 			{
-				processor.template get<Index>().noteStarted();
+				if (processor.parameters.selectedProcessor.getParameterValue() == Index)
+					processor.template get<Index>().noteStarted();
 				dispatchNoteStarted<Index+1>(processor);
 			}
 		}

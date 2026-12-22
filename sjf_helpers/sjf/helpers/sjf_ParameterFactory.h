@@ -603,6 +603,24 @@ public:
             startValue = currentValue = targetValue = mappedTargetValue;
         }
 
+        /**
+         * Sets the JUCE parameter to an (unmapped) value, for parameters that code drives rather than the user, e.g. a hidden
+         * envelope set at each note on: call the owner's reset() afterwards so currentValue follows without smoothing.
+         * The parameter is shared with followers (setMasterAudioParameters), so only use this on parameters that are not.
+         */
+        void setParameterValue( const ValueType unmappedValue ) noexcept {
+            jassert (juceParameter != nullptr);
+            // (the sjf parameter classes hide the assignment operators of the JUCE ones)
+            if constexpr (std::is_same_v<JuceParamType, sjf::helpers::parameters::FloatParameter>)
+                static_cast<juce::AudioParameterFloat&>(*juceParameter) = unmappedValue;
+            else if constexpr (std::is_same_v<JuceParamType, sjf::helpers::parameters::IntParameter>)
+                static_cast<juce::AudioParameterInt&>(*juceParameter) = unmappedValue;
+            else if constexpr (std::is_same_v<JuceParamType, sjf::helpers::parameters::BoolParameter>)
+                static_cast<juce::AudioParameterBool&>(*juceParameter) = unmappedValue;
+            else
+                static_cast<juce::AudioParameterChoice&>(*juceParameter) = unmappedValue;
+        }
+
     	bool isSmoothing() const
         {
         	if constexpr (std::is_same_v<JuceParamType, sjf::helpers::parameters::FloatParameter>)

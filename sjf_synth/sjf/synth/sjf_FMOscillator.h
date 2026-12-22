@@ -14,7 +14,7 @@
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
 
-#include "sjf_ADSR.h"
+#include <sjf/synth/sjf_ADSR.h>
 
 namespace sjf::synth{
 /**

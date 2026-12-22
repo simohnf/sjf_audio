@@ -1228,14 +1228,18 @@ struct DefaultSyncRatesProvider
  *  ignored while sync is on. This is stored in the properties of the parameter's group. */
 namespace conditional_parameters
 {
-	/** An array with an entry for each condition: [parameter ID, toggle ID, true if it's used while the toggle is on]. */
+	/** An array with an entry for each condition: [parameter ID, toggle ID, true if it's used while the toggle is on, on threshold]. */
 	static const juce::Identifier conditionsID{"conditions"};
 
-	/** `factory` must contain the parameter, but the toggle can be in any group. A parameter can have several conditions. */
-	inline void addCondition(ParameterFactory& factory, const juce::String& parameterID, const juce::String& toggleID, const bool usedWhenOn)
+	/**
+	 * `factory` must contain the parameter, but the toggle can be in any group. A parameter can have several conditions.
+	 * The toggle doesn't have to be a bool: it counts as on while its normalised (0 -> 1) value is at least `onThreshold`
+	 * (e.g. 1 for "while it is at its maximum")
+	 */
+	inline void addCondition(ParameterFactory& factory, const juce::String& parameterID, const juce::String& toggleID, const bool usedWhenOn, const float onThreshold = 0.5f)
 	{
 		auto conditions = factory.getProperties()[conditionsID];
-		conditions.append(juce::Array<juce::var>{parameterID, toggleID, usedWhenOn});
+		conditions.append(juce::Array<juce::var>{parameterID, toggleID, usedWhenOn, onThreshold});
 		factory.getProperties().set(conditionsID, conditions);
 	}
 }

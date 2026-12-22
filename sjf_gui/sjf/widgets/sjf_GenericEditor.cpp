@@ -736,6 +736,10 @@ namespace sjf::generic_editor
 				juce::String parameterID;
 				juce::RangedAudioParameter* toggle;
 				bool usedWhenOn;
+				float onThreshold;
+				bool isOn; ///< as last laid out
+
+				[[nodiscard]] bool toggleIsOn() const { return toggle->getValue() >= onThreshold; }
 			};
 			std::vector<Condition> conditions;
 			std::map<juce::RangedAudioParameter*, std::unique_ptr<juce::ParameterAttachment>> toggleAttachments;
@@ -752,7 +756,7 @@ namespace sjf::generic_editor
 				return std::ranges::all_of(conditions, [&](const Condition& condition)
 				{
 					return condition.parameterID != paramComponents[index]->getComponentID() ||
-						(condition.toggle->getValue() >= 0.5f) == condition.usedWhenOn;
+						condition.toggleIsOn() == condition.usedWhenOn;
 				});
 			}
 
@@ -1026,12 +1030,23 @@ namespace sjf::generic_editor
 					if (!toggle)
 						continue;
 
-					conditions.push_back({condition[0].toString(), toggle, static_cast<bool>(condition[2])});
+					conditions.push_back({condition[0].toString(), toggle, static_cast<bool>(condition[2]), static_cast<float>(condition[3]), false});
+					conditions.back().isOn = conditions.back().toggleIsOn();
 
 					// also called for changes from the host, presets and undo, always on the message thread
 					if (auto& attachment = toggleAttachments[toggle]; !attachment)
 						attachment = std::make_unique<juce::ParameterAttachment>(*toggle, [this](float)
 						{
+							// a toggle can be a slider, which changes often: only lay out again when a condition flips
+							auto flipped = false;
+							for (auto& c : conditions)
+							{
+								const auto isOn = c.toggleIsOn();
+								flipped = flipped || isOn != c.isOn;
+								c.isOn = isOn;
+							}
+							if (!flipped)
+								return;
 							updateParameterVisibility();
 							onLayoutChanged();
 						});

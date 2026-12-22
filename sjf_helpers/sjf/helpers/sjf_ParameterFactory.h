@@ -458,6 +458,54 @@ struct ParameterHelpers
 		return [](const float x){return x * 0.01f;};
 	}
 
+	/**
+	 * Makes the parameter display "inf" at (and above) maxValue, and read "inf" as maxValue.
+	 * The value is still just maxValue: it is up to the owner to treat it as infinity.
+	 * Other values go to the text functions already in the attributes, so these helpers can be chained
+	 */
+	static juce::AudioParameterFloatAttributes withInfinityAtMax(const juce::AudioParameterFloatAttributes& att, const float maxValue)
+	{
+		return att.withStringFromValueFunction([maxValue, next = att.getStringFromValueFunction()](const float value, const int maxLength) -> juce::String {
+					if (value >= maxValue)
+						return "inf";
+					return next != nullptr ? next(value, maxLength) : defaultValueText(value, maxLength);
+				})
+				.withValueFromStringFunction([maxValue, next = att.getValueFromStringFunction()](const juce::String& text) -> float {
+					const auto trimmed = text.trim();
+					if (trimmed.startsWithIgnoreCase("inf") || trimmed.startsWithIgnoreCase("+inf"))
+						return maxValue;
+					return next != nullptr ? next(text) : trimmed.getFloatValue();
+				});
+	}
+
+	/** As withInfinityAtMax, but "-inf" at (and below) minValue */
+	static juce::AudioParameterFloatAttributes withInfinityAtMin(const juce::AudioParameterFloatAttributes& att, const float minValue)
+	{
+		return att.withStringFromValueFunction([minValue, next = att.getStringFromValueFunction()](const float value, const int maxLength) -> juce::String {
+					if (value <= minValue)
+						return "-inf";
+					return next != nullptr ? next(value, maxLength) : defaultValueText(value, maxLength);
+				})
+				.withValueFromStringFunction([minValue, next = att.getValueFromStringFunction()](const juce::String& text) -> float {
+					const auto trimmed = text.trim();
+					if (trimmed.startsWithIgnoreCase("-inf"))
+						return minValue;
+					return next != nullptr ? next(text) : trimmed.getFloatValue();
+				});
+	}
+
+	static juce::AudioParameterFloatAttributes withInfinityAtMinAndMax(const juce::AudioParameterFloatAttributes& att, const float minValue, const float maxValue)
+	{
+		return withInfinityAtMax(withInfinityAtMin(att, minValue), maxValue);
+	}
+
+	/** Two decimal places, cut to the length asked for */
+	static juce::String defaultValueText(const float value, const int maxLength)
+	{
+		const juce::String text(value, 2);
+		return maxLength > 0 ? text.substring(0, maxLength) : text;
+	}
+
 	static auto getDecibelsMapping()
 	{
 		return [](const float x){return juce::Decibels::decibelsToGain(x);};

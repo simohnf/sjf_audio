@@ -22,6 +22,8 @@ template <size_t NumStiffnessFilters = 8>
 class PhysicalModellingOscillator
 {
 	static constexpr float MinFrequencyMultiple = 4.0f;
+	/** The most the feedback loop can be given (at DC the filters don't attenuate, so it must stay below 1) */
+	static constexpr float MaxFeedback = 0.99999f;
 
 	struct Impulse
 	{
@@ -149,7 +151,7 @@ class PhysicalModellingOscillator
 			noiseScale /= sustain;
 			auto& envParams = envelope.parameters;
 			envParams.attackTime.setParameterValue(toMs(attack));
-			envParams.decayTime.setParameterValue(continuous ? toMs(juce::jmax(1.0f, attack)) : toMs(1.0f));
+			envParams.decayTime.setParameterValue(continuous ? toMs(attack) : toMs(1.0f));
 			envParams.sustain.setParameterValue(sustain * 100.0f);
 			envParams.holdTime.setParameterValue(continuous ? ADSR::Parameters::maxHoldMs : juce::jmin(toMs(hold), ADSR::Parameters::maxHoldMs - 10.0f));
 			envParams.releaseTime.setParameterValue(toMs(release));
@@ -203,7 +205,7 @@ public:
 
     struct Parameters : public helpers::AudioParametersBase
     {
-        FloatState  damping, stiffness, sustain;
+        FloatState  damping, stiffness, decay;
 		BoolState	invertFb;
 
         std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
@@ -228,13 +230,9 @@ public:
         	}
 
 
-        	auto sustainMapping = [this](float x){
-        		x = juce::jmap(x, 0.0f, 100.0f, 0.95f, 0.99999f);
-        		if (invertFb.getParameterValue())
-        			x = -1.0f * std::sqrt(x);
-        		return x;
-        	};
-        	createTrackedPercentParameter(*factory, sustain, "Sustain", "Sustain",0.0f, 100.0f, 50.0f, 50.0f, sustainMapping);
+        	sjf::helpers::ParameterFactory::setTooltip(
+        		createTrackedParameter(*factory, decay, "Decay", "Decay", sjf::helpers::ParameterHelpers::createNormalisableRange(0.1f, 30.0f, 2.0f), 1.0f, {}, juce::AudioParameterFloatAttributes{}.withLabel("s")),
+        		"The longest the note can take to die away (by 60 dB). Damping can make it shorter, especially for high notes.");
 
 
             return factory;
@@ -331,6 +329,7 @@ public:
 
     	const auto dampF = calculateDamperCutoff();
     	damper.setCutoffFrequency(dampF);
+    	updateFeedback(dampF);
 
     	filterDelaySamples = calculateFilterDelaySamples(dampF);
 
@@ -397,6 +396,23 @@ private:
 		return dampF;
 	}
 
+	/** The loop gain for which the fundamental dies away by 60 dB in the decay time */
+	void updateFeedback(const float dampF)
+	{
+		const auto gainPerPeriod = std::pow(0.001f, 1.0f / (frequency * parameters.decay.currentValue));
+
+		// an inverted loop is half a period long, so goes around twice in each period
+		const auto inverted = parameters.invertFb.currentValue;
+		const auto gainPerLoop = inverted ? std::sqrt(gainPerPeriod) : gainPerPeriod;
+
+		// the damper takes some of the fundamental away on every loop: make up for it (as far as stability allows)
+		const auto ratio = std::tan(piOverFs * frequency) / std::tan(piOverFs * dampF);
+		const auto damperGain = 1.0f / std::sqrt(1.0f + ratio * ratio);
+		const auto magnitude = juce::jmin(MaxFeedback, gainPerLoop / damperGain);
+
+		feedback = inverted ? -magnitude : magnitude;
+	}
+
 	[[nodiscard]] float calculateDelayTime(const float filterDelay) const
 	{
 		auto dt = static_cast<float>(spec.sampleRate) / (frequency * (parameters.invertFb.currentValue ? 2.0f : 1.0f));
@@ -443,6 +459,7 @@ private:
 				parameters.tickSmoothers();
 				const auto dampF = calculateDamperCutoff();
 				damper.setCutoffFrequency(dampF);
+				updateFeedback(dampF);
 				updateStiffness();
 			}
 
@@ -458,12 +475,12 @@ private:
 
 			if constexpr (Continuous)
 			{
-				delayLine.writeSample(sjf::helpers::Waveshapers::Clippers::tanh(imp + delayed * parameters.sustain.currentValue) );
+				delayLine.writeSample(sjf::helpers::Waveshapers::Clippers::tanh(imp + delayed * feedback) );
 				oscOut[i] = delayed;
 			}
 			else
 			{
-				delayLine.writeSample(imp + delayed * parameters.sustain.currentValue);
+				delayLine.writeSample(imp + delayed * feedback);
 				oscOut[i] = imp + delayed;
 			}
 
@@ -496,16 +513,12 @@ private:
 	float	frequency{440.0f},
 			delayTime{static_cast<float>(spec.sampleRate) /frequency},
 			piOverFs{juce::MathConstants<float>::pi / static_cast<float>(spec.sampleRate)},
-			filterDelaySamples{calculateDamperCutoff()};
+			filterDelaySamples{calculateDamperCutoff()},
+			feedback{0.0f};
 
 	const float minF = static_cast<float>(juce::MidiMessage::getMidiNoteInHertz(15));
 	std::vector<float> oscOut, impulseBuffer;
 	Impulse impulse;
-#ifdef SJF_AUDIO_TESTS
-	juce::Random rng{1234}; // deterministic in unit tests
-#else
-	juce::Random rng;
-#endif
 	bool needsClearing{true}; // true whenever delayLine / oscOut may hold non-zero samples
 };
 

@@ -15,6 +15,7 @@
 #include <sjf/helpers/sjf_ParameterFactory.h>
 #include <sjf/helpers/sjf_DelayLine.h>
 #include <sjf/helpers/sjf_Allpass.h>
+#include <sjf/synth/sjf_ADSR.h>
 
 namespace sjf::synth{
 template <size_t NumStiffnessFilters = 8>
@@ -33,13 +34,15 @@ class PhysicalModellingOscillator
 			{
 				auto factory = helpers::ParameterFactory::create (factoryID, factoryName, false);
 
-				createTrackedPercentParameter(*factory, length, "Length",  "Length", 0.0f, static_cast<float>(maxLengthScale), 100.0f, 100.0f, [](float x){
+				auto* lengthParameter = createTrackedPercentParameter(*factory, length, "Length",  "Length", 0.0f, static_cast<float>(maxLengthScale), 100.0f, 100.0f, [](float x){
 					x *= 0.01f;
 					x += 0.0001f;
 					return x;
-				});
+				}, helpers::ParameterHelpers::withInfinityAtMax(juce::AudioParameterFloatAttributes{}.withLabel("%"), static_cast<float>(maxLengthScale)));
 				createTrackedPercentParameter(*factory, attack, "Attack",  "Attack", 0.0f, 100.0f, 50.0f, 0.0f);
-				createTrackedPercentParameter(*factory, release, "Release",  "Release", 0.0f, 100.0f, 50.0f, 0.0f);
+				auto* releaseParameter = createTrackedPercentParameter(*factory, release, "Release",  "Release", 0.0f, 100.0f, 50.0f, 0.0f);
+				// an impulse at the maximum length is continuous: it never reaches its release
+				helpers::conditional_parameters::addCondition(*factory, releaseParameter->getParameterID(), lengthParameter->getParameterID(), false, 0.999999f);
 				auto dampingMapping = [this](float x){
 					x *= 0.01f;
 					x = 1.0f - x;
@@ -69,109 +72,122 @@ class PhysicalModellingOscillator
 			damper2.setType(juce::dsp::FirstOrderTPTFilterType::highpass);
 			damper2.prepare(monoSpec);
 			damper2.setCutoffFrequency(juce::jmin(50.0f, static_cast<float>(spec.sampleRate * 0.2)));
-			impulse.resize(static_cast<size_t>(static_cast<float>(spec.sampleRate) * MinFrequencyMultiple / static_cast<float>(juce::MidiMessage::getMidiNoteInHertz(0))));
-
-			refillScale = 1.0f / std::sqrt(static_cast<float>(maxLengthScale) * 0.01f);
-
+			envelope.prepare(monoSpec);
 			reset();
 		}
 
 		void reset()
 		{
 			parameters.reset();
-			readIndex = size_t{0}; // impulse may have shrunk
-			if (needsClearing)
+			envelope.reset();
+			damper.setCutoffFrequency(parameters.damping.currentValue);
+			damper.reset();
+			damper2.reset();
+		}
+
+		/**
+		 * Fills the output with the impulse: filtered noise, shaped by the envelope (attack, hold, release).
+		 * The impulse is silent (and costs nothing) until the next noteStarted, unless it is continuous: then it holds until the next noteStarted
+		 */
+		void process(float* output, const size_t numSamples)
+		{
+			if (!envelope.isActive())
 			{
-				std::ranges::fill(impulse, 0.0f);
-				needsClearing = false;
+				juce::FloatVectorOperations::clear(output, static_cast<int>(numSamples));
+				return;
 			}
+
+			auto* channels = output;
+			auto envelopeBlock = juce::dsp::AudioBlock<float>{&channels, 1, numSamples};
+			envelope.process(juce::dsp::ProcessContextReplacing<float>{envelopeBlock});
+
+			if (parameters.checkForStateChange())
+			{
+				for (size_t i = 0; i < numSamples; ++i)
+				{
+					parameters.tickSmoothers();
+					damper.setCutoffFrequency(parameters.damping.currentValue);
+					output[i] *= processNoise();
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < numSamples; ++i)
+					output[i] *= processNoise();
+			}
+		}
+
+		/** Sets up the envelope for the length (in periods) of the note, from the parameters as they are now: they are fixed for the whole note */
+		void noteStarted(const float f)
+		{
+			parameters.reset();
 			damper.setCutoffFrequency(parameters.damping.currentValue);
 			damper.reset();
 			damper2.reset();
 
-		}
+			const auto lengthInPeriods = parameters.length.currentValue;
+			continuous = lengthInPeriods >= static_cast<float>(maxLengthScale) * 0.01f;
 
-		template<bool RefillImpulseBuffer>
-		float processSample()
-		{
-			if constexpr (RefillImpulseBuffer)
-			{
-				if (parameters.checkForStateChange())
-				{
-					parameters.tickSmoothers();
-					damper.setCutoffFrequency(parameters.damping.currentValue);
-				}
-				const auto ret = refillScale * damper2.processSample(0, damper.processSample(0, juce::jmap(rng.nextFloat(), -1.0f, 1.0f)));
-				jassert(std::isfinite(ret));
-				return ret;
-			}
-			else
-			{
-				const auto ret = impulse[readIndex];
-				impulse[readIndex] = 0.0f;
-				readIndex = readIndex >= impulse.size()-1 ? 0 : readIndex+1;
-				jassert(std::isfinite(ret));
-				return ret;
-			}
-
-		}
-
-		void noteStarted(const float f)
-		{
-			needsClearing = true;
-			parameters.reset();
-			damper.setCutoffFrequency(parameters.damping.currentValue);
-			const auto samples = juce::jlimit(size_t{1}, impulse.size(), static_cast<size_t>(parameters.length.currentValue * static_cast<float>(spec.sampleRate) / f));
-			const auto norm = 1.0f / std::sqrt(parameters.length.currentValue);
+			// (a continuous impulse still takes its attack as a fraction of the longest length)
+			const auto totalSamples = juce::jmax(1.0f, lengthInPeriods * static_cast<float>(spec.sampleRate) / f);
 			const auto scale = 1.0f / juce::jmax(1.0f, parameters.attack.currentValue + parameters.release.currentValue);
+			const auto attack = std::round(parameters.attack.currentValue * scale * totalSamples);
+			const auto release = continuous ? 0.0f : std::round(parameters.release.currentValue * scale * totalSamples);
+			const auto hold = juce::jmax(1.0f, totalSamples - attack - release);
 
-			const auto att = static_cast<size_t>(parameters.attack.currentValue * scale * static_cast<float>(samples - 1));
-			const auto rel = static_cast<size_t>(parameters.release.currentValue * scale * static_cast<float>(samples - 1));
-			auto maxVal = 0.0f;
-			for ( auto i = size_t{0}; i < samples; i++ )
-			{
-				const auto a = att > size_t{0} ? static_cast<float>(juce::jmin(att, i))/static_cast<float>(att) : 1.0f;  // 0.0f --> 1.0f
-				const auto r = [&](){
-					const auto startOfRel = samples - 1 - rel;
+			// the envelope is a ramp up, a plateau and a ramp down, so its energy is the plateau plus a third of the ramps
+			// longer bursts are quieter: the noise of successive periods adds up incoherently in the delay line, so the level goes with the root of the number of periods
+			const auto effectivePeriods = (hold + (attack + release) / 3.0f) * f / static_cast<float>(spec.sampleRate);
+			// (the 1.2 puts a one period impulse at the level it had when it was normalised to a peak of 1)
+			noiseScale = 1.2f / std::sqrt(juce::jmax(1.0f, effectivePeriods));
 
-					if (startOfRel > i || rel == 0)
-						return 0.0f;
+			// the envelope's parameters are hidden: set them for this note, then reset so they take effect immediately (no smoothing).
+			// Resetting the envelope also drops it to zero, so every note has its whole attack: a continuous impulse never gets there by itself
+			// (a continuous impulse has an infinite hold, at a sustain level below the peak so that the envelope has some shape)
+			const auto toMs = [this](const float samples){ return 1000.0f * samples / static_cast<float>(spec.sampleRate); };
+			const auto sustain = continuous ? 0.75f : 1.0f;
+			noiseScale /= sustain;
+			auto& envParams = envelope.parameters;
+			envParams.attackTime.setParameterValue(toMs(attack));
+			envParams.decayTime.setParameterValue(continuous ? toMs(juce::jmax(1.0f, attack)) : toMs(1.0f));
+			envParams.sustain.setParameterValue(sustain * 100.0f);
+			envParams.holdTime.setParameterValue(continuous ? ADSR::Parameters::maxHoldMs : juce::jmin(toMs(hold), ADSR::Parameters::maxHoldMs - 10.0f));
+			envParams.releaseTime.setParameterValue(toMs(release));
+			envelope.reset();
 
-					const auto sampsIntoRel = i - startOfRel;
-					return static_cast<float>(sampsIntoRel) / static_cast<float>(rel);
-				}();
-				impulse[i] = norm * (a - r) * juce::jmap(rng.nextFloat(), -1.0f, 1.0f);
-				impulse[i] = damper2.processSample(0, damper.processSample(0, impulse[i]));
-				maxVal = juce::jmax(maxVal, std::abs(impulse[i]));
-				jassert(std::isfinite(impulse[i]) && std::isfinite(maxVal));
-			}
-
-			for (auto i = samples; i < impulse.size(); i++)
-			{
-				impulse[i] = 0.0f;
-			}
-
-			const auto ampScale = maxVal > 0.0f ? 1.0f / maxVal : 1.0f;
-			juce::FloatVectorOperations::multiply(impulse.data(), ampScale, samples);
-			readIndex = size_t{0};
+			envelope.noteStarted();
 		}
+
+		/** True if the impulse holds until the next note (length at its maximum) */
+		[[nodiscard]] bool isContinuous() const noexcept { return continuous; }
 
 		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName)
 		{
+			// The envelope is driven by the impulse parameters (length, attack and release are relative to the pitch),
+			// so its own parameters are hidden: they are never added to the tree (nor registered as children, so voices and
+			// copies that follow another do not share them). They still need to exist, and their factory has to stay alive: it owns them
+			envelopeFactory = envelope.createParameters(factoryID + "Env", factoryName + " Envelope");
 			return parameters.createParameters(factoryID, factoryName);
+		}
+
+		[[nodiscard]] float processNoise()
+		{
+			const auto ret = noiseScale * damper2.processSample(0, damper.processSample(0, juce::jmap(rng.nextFloat(), -1.0f, 1.0f)));
+			jassert(std::isfinite(ret));
+			return ret;
 		}
 
 		juce::dsp::FirstOrderTPTFilter<float> damper, damper2;
 		juce::dsp::ProcessSpec spec{};
-		std::vector<float> impulse{};
-		size_t readIndex = 0;
+		ADSR envelope{ADSR::ReleaseMode::oneShot};
+		std::unique_ptr<helpers::ParameterFactory> envelopeFactory;
 #ifdef SJF_AUDIO_TESTS
 		juce::Random rng{1234}; // deterministic in unit tests
 #else
 		juce::Random rng{};
 #endif
-		float refillScale{1};
-		bool needsClearing{true}; // true whenever impulse may hold non-zero samples
+		float noiseScale{1};
+		bool continuous{false};
 	};
 
 public:
@@ -235,6 +251,7 @@ public:
     	delayLine.setMaxDelayTimeMS(MinFrequencyMultiple * 1000.0f / minF);
 
     	oscOut.resize(spec.maximumBlockSize);
+    	impulseBuffer.resize(spec.maximumBlockSize);
     	impulse.prepare(spec);
 
     	auto monoSpec = spec;
@@ -283,11 +300,11 @@ public:
 
     	if (parameters.checkForStateChange())
     	{
-    		dispatchRefillImpulseBuffer<true>(context);
+    		dispatchContinuous<true>(context);
     	}
     	else
     	{
-    		dispatchRefillImpulseBuffer<false>(context);
+    		dispatchContinuous<false>(context);
     	}
     }
 
@@ -391,9 +408,9 @@ private:
 
 
 	template <bool TickSmoothers, typename ProcessContext>
-	void dispatchRefillImpulseBuffer(const ProcessContext& context)
+	void dispatchContinuous(const ProcessContext& context)
 	{
-		if (impulse.parameters.length.currentValue >= static_cast<float>(Impulse::maxLengthScale) * 0.01f)
+		if (impulse.isContinuous())
 		{
 			processInternal<TickSmoothers, true>(context);
 		}
@@ -403,7 +420,7 @@ private:
 		}
 	}
 
-	template <bool TickSmoothers, bool RefillImpulseBuffer, typename ProcessContext>
+	template <bool TickSmoothers, bool Continuous, typename ProcessContext>
 	void processInternal (const ProcessContext& context) noexcept
 	{
 		[[maybe_unused]] const auto& inputBlock = context.getInputBlock();
@@ -417,6 +434,8 @@ private:
 		if (!dtSmoother.isSmoothing())
 			setFrequency(frequency);
 
+		impulse.process(impulseBuffer.data(), numSamples);
+
 		for (size_t i = 0; i < numSamples; ++i)
 		{
 			if constexpr(TickSmoothers)
@@ -428,7 +447,7 @@ private:
 			}
 
 
-			const auto imp = impulse.template processSample<RefillImpulseBuffer>();
+			const auto imp = impulseBuffer[i];
 
 			auto delayed = delayLine.readSample<sjf::interpolation::InterpolatorTypes::cubic>(dtSmoother.getNextValue());
 
@@ -437,7 +456,7 @@ private:
 
 			delayed = damper.processSample(0, delayed);
 
-			if constexpr (RefillImpulseBuffer)
+			if constexpr (Continuous)
 			{
 				delayLine.writeSample(sjf::helpers::Waveshapers::Clippers::tanh(imp + delayed * parameters.sustain.currentValue) );
 				oscOut[i] = delayed;
@@ -480,7 +499,7 @@ private:
 			filterDelaySamples{calculateDamperCutoff()};
 
 	const float minF = static_cast<float>(juce::MidiMessage::getMidiNoteInHertz(15));
-	std::vector<float> oscOut;
+	std::vector<float> oscOut, impulseBuffer;
 	Impulse impulse;
 #ifdef SJF_AUDIO_TESTS
 	juce::Random rng{1234}; // deterministic in unit tests

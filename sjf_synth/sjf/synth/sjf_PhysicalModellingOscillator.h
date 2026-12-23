@@ -13,18 +13,13 @@
 #pragma once
 #include <JuceHeader.h>
 #include <sjf/helpers/sjf_ParameterFactory.h>
-#include <sjf/helpers/sjf_DelayLine.h>
-#include <sjf/helpers/sjf_Allpass.h>
+#include <sjf/processors/sjf_Resonator.h>
 #include <sjf/synth/sjf_ADSR.h>
 
 namespace sjf::synth{
 template <size_t NumStiffnessFilters = 8>
 class PhysicalModellingOscillator
 {
-	static constexpr float MinFrequencyMultiple = 4.0f;
-	/** The most the feedback loop can be given (at DC the filters don't attenuate, so it must stay below 1) */
-	static constexpr float MaxFeedback = 0.99999f;
-
 	struct Impulse
 	{
 		static constexpr size_t maxLengthScale = 10000;
@@ -193,6 +188,11 @@ class PhysicalModellingOscillator
 	};
 
 public:
+	PhysicalModellingOscillator()
+	{
+		resonator.setSoftClip(false);
+	}
+
 	static juce::String getId()
 	{
 		return juce::String{"Ph"};
@@ -203,325 +203,87 @@ public:
 		return juce::String{"Physical"};
 	}
 
-    struct Parameters : public helpers::AudioParametersBase
-    {
-        FloatState  damping, stiffness, decay;
-		BoolState	invertFb;
+	using Resonator = sjf::dsp::Resonator<NumStiffnessFilters>;
 
-        std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
-        {
-            auto factory = helpers::ParameterFactory::create (factoryID, factoryName);
-        	sjf::helpers::ParameterFactory::setTooltip(createTrackedParameter(*factory, invertFb, "Invert", "Invert", false), "Inverts the feedback, so the tone has only odd harmonics.");
+	/** The oscillator has no parameters of its own: they are the resonator's (in its group) and the impulse's (in a child group) */
+	struct Parameters : public helpers::AudioParametersBase
+	{
+		Parameters(Resonator& resonator_, Impulse& impulse_) : resonator(resonator_), impulse(impulse_) {}
 
-        	auto dampingMapping = [](float x){
-        		x *= 0.01f;
-        		return 0.95f*(1.0f - x);
-        	};
-        	sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, damping, "Damping", "Damping", 0.0f, 100.0f, 50.0f, 20.0f, dampingMapping), "How quickly the high frequencies die away.");
+		std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName) override
+		{
+			auto factory = resonator.createParameters(factoryID, factoryName);
+			factory->addChildFactory(impulse.createParameters(factoryID+"Imp", factoryName+" Impulse"));
+			addChildParameters(&resonator.parameters);
+			addChildParameters(&impulse.parameters);
+			return factory;
+		}
 
-        	if constexpr (NumStiffnessFilters > 0)
-        	{
-        		auto stiffnessMapping = [](float x){
-        			x *= 0.01f;
-        			x *= 0.9f;
-        			return -x;
-        		};
-        		sjf::helpers::ParameterFactory::setTooltip(createTrackedPercentParameter(*factory, stiffness, "Stiffness",  "Stiffness", 0.0f, 100.0f, 50.0f, 0.0f, stiffnessMapping), "How inharmonic the tone is.");
-        	}
-
-
-        	sjf::helpers::ParameterFactory::setTooltip(
-        		createTrackedParameter(*factory, decay, "Decay", "Decay", sjf::helpers::ParameterHelpers::createNormalisableRange(0.1f, 30.0f, 2.0f), 1.0f, {}, juce::AudioParameterFloatAttributes{}.withLabel("s")),
-        		"The longest the note can take to die away (by 60 dB). Damping can make it shorter, especially for high notes.");
-
-
-            return factory;
-        }
-    } parameters;
-
-
-    void prepare (const juce::dsp::ProcessSpec& spec_)
-    {
-        spec = spec_;
-        parameters.prepare(spec);
-
-    	delayLine.prepare(spec);
-    	delayLine.setMaxDelayTimeMS(MinFrequencyMultiple * 1000.0f / minF);
-
-    	oscOut.resize(spec.maximumBlockSize);
-    	impulseBuffer.resize(spec.maximumBlockSize);
-    	impulse.prepare(spec);
-
-    	auto monoSpec = spec;
-    	monoSpec.numChannels = 1ul;
-    	damper.prepare(monoSpec);
-    	damper.setType(juce::dsp::FirstOrderTPTFilterType::lowpass);
-
-    	piOverFs = juce::MathConstants<float>::pi / static_cast<float>(spec.sampleRate);
-
-    	dtSmoother.reset(spec.sampleRate, 0.05f);
-
-    	for (auto& ap : stiffnessFilters)
-    		ap.prepare(monoSpec);
-
-        reset();
-    }
-
-    void reset()
-    {
-        parameters.reset();
-
-    	setFrequency(frequency > 0.0f ? frequency : 440.0f);
-    	// don't glide from the old delay time, after prepare it may be longer than the delay line
-    	dtSmoother.setCurrentAndTargetValue(delayTime);
-    	clearBuffersIfNeeded();
-    	damper.reset();
-    	impulse.reset();
-
-    	updateStiffness();
-    	for (auto& ap : stiffnessFilters)
-    		ap.reset();
-    }
-
-    template <typename ProcessContext>
-    void process (const ProcessContext& context) noexcept
-    {
-        [[maybe_unused]] const auto& inputBlock = context.getInputBlock();
-        [[maybe_unused]] auto& outputBlock      = context.getOutputBlock();
-        [[maybe_unused]] const auto numChannels = outputBlock.getNumChannels();
-        [[maybe_unused]] const auto numSamples  = outputBlock.getNumSamples();
-
-        jassert (inputBlock.getNumChannels() == numChannels);
-        jassert (inputBlock.getNumSamples() == numSamples);
-
-    	needsClearing = true;
-
-    	if (parameters.checkForStateChange())
-    	{
-    		dispatchContinuous<true>(context);
-    	}
-    	else
-    	{
-    		dispatchContinuous<false>(context);
-    	}
-    }
-
-    std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName)
-    {
-        auto factory = parameters.createParameters (factoryID, factoryName);
-
-    	factory->addChildFactory(impulse.createParameters(factoryID+"Imp", factoryName+" Impulse"));
-
-    	parameters.addChildParameters(&impulse.parameters);
-    	return factory;
-    }
-
-	void setFrequency(const float frequency_)
-    {
-    	const auto ny = static_cast<float>(spec.sampleRate * 0.499f);
-    	frequency = juce::jlimit(1.0f, ny, [this](float f){
-    		if (f <= 0.0f)
-    			return minF;
-    		while (f < minF)
-    			f*= 2.0f;
-    		return f;
-    	}(frequency_));
-
-    	const auto dampF = calculateDamperCutoff();
-    	damper.setCutoffFrequency(dampF);
-    	updateFeedback(dampF);
-
-    	filterDelaySamples = calculateFilterDelaySamples(dampF);
-
-    	delayTime = calculateDelayTime(filterDelaySamples);
-
-    	dtSmoother.setTargetValue(delayTime);
-
-    }
-
-	void noteStarted()
-    {
-
-    	impulse.noteStarted(frequency);
-    	clearBuffersIfNeeded();
-    	dtSmoother.setCurrentAndTargetValue(delayTime);
-    	for (auto& ap : stiffnessFilters)
-    		ap.reset();
-    }
+	private:
+		Resonator& resonator;
+		Impulse& impulse;
+	};
 
 private:
-	void clearBuffersIfNeeded()
+	Resonator resonator{Resonator::FrequencySource::external};
+	Impulse impulse;
+
+public:
+	Parameters parameters{resonator, impulse};
+
+	void prepare (const juce::dsp::ProcessSpec& spec)
 	{
-		if (needsClearing)
-		{
-			delayLine.reset();
-			std::ranges::fill(oscOut, 0.0f);
-			needsClearing = false;
-		}
+		parameters.prepare(spec);
+		impulseBuffer.resize(spec.maximumBlockSize);
+		impulse.prepare(spec);
+		resonator.prepare(spec);
 	}
 
-	void updateStiffness()
+	void reset()
 	{
-		for (auto& ap : stiffnessFilters)
-			ap.setCoefficient(parameters.stiffness.currentValue);
+		parameters.reset();
+		resonator.reset();
+		impulse.reset();
 	}
 
-	[[nodiscard]] float calculateFilterDelaySamples(const float dampF) const
+	template <typename ProcessContext>
+	void process (const ProcessContext& context) noexcept
 	{
-		const float w0 = 2.0f * piOverFs * frequency;
-
-		const float tanW0 = std::tan(piOverFs * frequency);
-		const float tanWc = std::tan(piOverFs * dampF);
-
-		const auto damperDelay = std::atan2(tanW0, tanWc) / w0;
-
-		const auto alpha = parameters.stiffness.currentValue;
-		const auto alpha2 = alpha*alpha;
-		const auto stiffnessDelay = -std::atan2((alpha2 - 1.0f) * std::sin(w0), 2.0f * alpha + (alpha2 + 1.0f) * std::cos(w0)) / w0;
-
-		return damperDelay + static_cast<float>(NumStiffnessFilters)*stiffnessDelay;
-	}
-
-	[[nodiscard]] float calculateDamperCutoff() const
-	{
-		const auto ny = static_cast<float>(spec.sampleRate * 0.499f);
-		auto dampF = juce::jmin(10000.0f, ny * 0.8f);
-
-		if (frequency < dampF)
-		{
-			const auto nOctaves = std::log2(dampF/frequency);
-			dampF = frequency * std::exp2(nOctaves * parameters.damping.currentValue);
-		}
-
-		return dampF;
-	}
-
-	/** The loop gain for which the fundamental dies away by 60 dB in the decay time */
-	void updateFeedback(const float dampF)
-	{
-		const auto gainPerPeriod = std::pow(0.001f, 1.0f / (frequency * parameters.decay.currentValue));
-
-		// an inverted loop is half a period long, so goes around twice in each period
-		const auto inverted = parameters.invertFb.currentValue;
-		const auto gainPerLoop = inverted ? std::sqrt(gainPerPeriod) : gainPerPeriod;
-
-		// the damper takes some of the fundamental away on every loop: make up for it (as far as stability allows)
-		const auto ratio = std::tan(piOverFs * frequency) / std::tan(piOverFs * dampF);
-		const auto damperGain = 1.0f / std::sqrt(1.0f + ratio * ratio);
-		const auto magnitude = juce::jmin(MaxFeedback, gainPerLoop / damperGain);
-
-		feedback = inverted ? -magnitude : magnitude;
-	}
-
-	[[nodiscard]] float calculateDelayTime(const float filterDelay) const
-	{
-		auto dt = static_cast<float>(spec.sampleRate) / (frequency * (parameters.invertFb.currentValue ? 2.0f : 1.0f));
-		dt -= (filterDelay + 1.0f);
-		// cubic interpolation reads ahead of the write head below 2 samples, which makes the loop unstable
-		// (notes this high are already out of tune: the loop filters use up the whole period)
-		return juce::jlimit(2.0f, static_cast<float>(delayLine.getMaxDelayTimeSamps()) - 1.0f, dt);
-	}
-
-
-	template <bool TickSmoothers, typename ProcessContext>
-	void dispatchContinuous(const ProcessContext& context)
-	{
-		if (impulse.isContinuous())
-		{
-			processInternal<TickSmoothers, true>(context);
-		}
-		else
-		{
-			processInternal<TickSmoothers, false>(context);
-		}
-	}
-
-	template <bool TickSmoothers, bool Continuous, typename ProcessContext>
-	void processInternal (const ProcessContext& context) noexcept
-	{
-		[[maybe_unused]] const auto& inputBlock = context.getInputBlock();
-		[[maybe_unused]] auto& outputBlock      = context.getOutputBlock();
-		[[maybe_unused]] const auto numChannels = outputBlock.getNumChannels();
-		[[maybe_unused]] const auto numSamples  = outputBlock.getNumSamples();
-
-		jassert (inputBlock.getNumChannels() == numChannels);
-		jassert (inputBlock.getNumSamples() == numSamples);
-
-		if (!dtSmoother.isSmoothing())
-			setFrequency(frequency);
+		auto& outputBlock = context.getOutputBlock();
+		const auto numSamples = outputBlock.getNumSamples();
 
 		impulse.process(impulseBuffer.data(), numSamples);
 
-		for (size_t i = 0; i < numSamples; ++i)
-		{
-			if constexpr(TickSmoothers)
-			{
-				parameters.tickSmoothers();
-				const auto dampF = calculateDamperCutoff();
-				damper.setCutoffFrequency(dampF);
-				updateFeedback(dampF);
-				updateStiffness();
-			}
+		auto* channel = impulseBuffer.data();
+		const auto excitation = juce::dsp::AudioBlock<float>{&channel, 1, numSamples};
+		resonator.process(juce::dsp::ProcessContextNonReplacing<float>{excitation, outputBlock});
 
-
-			const auto imp = impulseBuffer[i];
-
-			auto delayed = delayLine.readSample<sjf::interpolation::InterpolatorTypes::cubic>(dtSmoother.getNextValue());
-
-			for (auto& ap : stiffnessFilters)
-				delayed = ap.processSample(delayed, 0);
-
-			delayed = damper.processSample(0, delayed);
-
-			if constexpr (Continuous)
-			{
-				delayLine.writeSample(sjf::helpers::Waveshapers::Clippers::tanh(imp + delayed * feedback) );
-				oscOut[i] = delayed;
-			}
-			else
-			{
-				delayLine.writeSample(imp + delayed * feedback);
-				oscOut[i] = imp + delayed;
-			}
-
-
-		}
-
-		for (size_t channel = 0; channel < numChannels; ++channel)
-		{
-			auto* outputSamples = outputBlock.getChannelPointer (channel);
-
-			juce::FloatVectorOperations::copy(outputSamples, oscOut.data(), numSamples);
-		}
-
-		for (auto c = size_t{0}; c < context.getOutputBlock().getNumChannels(); ++c)
-		{
-			for (auto i = size_t{0}; i < context.getOutputBlock().getNumSamples(); ++i)
-			{
-				if (!std::isfinite(context.getOutputBlock().getSample(static_cast<int>(c), static_cast<int>(i))))
-					jassertfalse;
-			}
-		}
+		// a finite impulse is heard as well as the ringing it causes
+		if (!impulse.isContinuous())
+			for (size_t c = 0; c < outputBlock.getNumChannels(); ++c)
+				juce::FloatVectorOperations::add(outputBlock.getChannelPointer(c), impulseBuffer.data(), static_cast<int>(numSamples));
 	}
 
-	sjf::helpers::DelayLine delayLine;
-	juce::dsp::FirstOrderTPTFilter<float> damper;
-	std::array<sjf::helpers::Allpass, NumStiffnessFilters> stiffnessFilters;
+	std::unique_ptr<helpers::ParameterFactory> createParameters (const juce::String& factoryID, const juce::String& factoryName)
+	{
+		return parameters.createParameters(factoryID, factoryName);
+	}
 
-    juce::dsp::ProcessSpec spec{44100.0f, 32, 2};
-	juce::LinearSmoothedValue<float> dtSmoother;
-	float	frequency{440.0f},
-			delayTime{static_cast<float>(spec.sampleRate) /frequency},
-			piOverFs{juce::MathConstants<float>::pi / static_cast<float>(spec.sampleRate)},
-			filterDelaySamples{calculateDamperCutoff()},
-			feedback{0.0f};
+	void setFrequency(const float frequency)
+	{
+		resonator.setFrequency(frequency);
+	}
 
-	const float minF = static_cast<float>(juce::MidiMessage::getMidiNoteInHertz(15));
-	std::vector<float> oscOut, impulseBuffer;
-	Impulse impulse;
-	bool needsClearing{true}; // true whenever delayLine / oscOut may hold non-zero samples
+	void noteStarted()
+	{
+		impulse.noteStarted(resonator.getFrequency());
+		// a continuous impulse drives the loop for as long as the note is held
+		resonator.setSoftClip(impulse.isContinuous());
+		resonator.noteStarted();
+	}
+
+private:
+	std::vector<float> impulseBuffer;
 };
 
 }
-
-

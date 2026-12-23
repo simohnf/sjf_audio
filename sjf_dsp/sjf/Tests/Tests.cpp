@@ -32,6 +32,8 @@
 
 #include <sjf/processors/Reverbs/sjf_ReverbPlayground.h>
 
+#include <sjf/processors/sjf_Resonator.h>
+
 namespace
 {
 	using LFO = sjf::dsp::oscillators::lfo::LFO<sjf::dsp::oscillators::lfo::DefaultWaveformProvider,
@@ -100,7 +102,7 @@ namespace sjf::tests
 	static GenericTests<dsp::GranularDelay> gDelay("GranDelay");
 	static GenericTests<dsp::Stretch> stretch("Stretch");
 
-
+	static GenericTests<helpers::ProcessorDuplicator<dsp::Resonator<>>> resonatorGenericTests("Resonator");
 
 
 
